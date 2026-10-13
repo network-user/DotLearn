@@ -283,7 +283,9 @@ export const OnecStand = ({ seed, commands, onChange, focus, locked = false }: O
       ? `${state.ui.list ? LIST_TITLE[state.ui.list] : 'Элемент'} (создание)`
       : state.ui.list
         ? LIST_TITLE[state.ui.list]
-        : null;
+        : state.ui.section !== 'home'
+          ? (SECTIONS.find((item) => item.id === state.ui.section)?.label ?? null)
+          : null;
 
   return (
     <div ref={frameRef} data-tier={tier} className={standShellClass}>
@@ -331,68 +333,63 @@ export const OnecStand = ({ seed, commands, onChange, focus, locked = false }: O
           </div>
         </nav>
 
-        <aside
-          className={cx(functionNavClass, lit('function-panel'))}
-          aria-label="Панель функций"
-          {...attr('function-panel')}
-        >
-          <p className="hidden px-2 py-2 text-[12px] font-semibold text-[#6a5420] group-data-[tier=medium]/stand:block group-data-[tier=wide]/stand:block">
-            {SECTIONS.find((item) => item.id === state.ui.section)?.label}
-          </p>
-          {state.ui.section === 'home' ? (
-            <FunctionItem
-              active
-              label="Начальная страница"
-              onClick={() => send({ op: 'open-section', section: 'home' })}
-            />
-          ) : null}
-          {state.ui.section === 'catalogs'
-            ? CATALOGS.map((catalog) => (
+        {state.ui.section !== 'home' ? (
+          <aside
+            className={cx(functionNavClass, lit('function-panel'))}
+            aria-label="Панель функций"
+            {...attr('function-panel')}
+          >
+            <p className="hidden px-2 py-2 text-[12px] font-semibold text-[#6a5420] group-data-[tier=medium]/stand:block group-data-[tier=wide]/stand:block">
+              {SECTIONS.find((item) => item.id === state.ui.section)?.label}
+            </p>
+            {state.ui.section === 'catalogs'
+              ? CATALOGS.map((catalog) => (
+                  <FunctionItem
+                    key={catalog.id}
+                    label={catalog.label}
+                    active={state.ui.list === catalog.id && !draft}
+                    className={lit(catalog.spot)}
+                    attrs={attr(catalog.spot)}
+                    onClick={() => openList(catalog.id)}
+                  />
+                ))
+              : null}
+            {state.ui.section === 'documents' ? (
+              <>
                 <FunctionItem
-                  key={catalog.id}
-                  label={catalog.label}
-                  active={state.ui.list === catalog.id && !draft}
-                  className={lit(catalog.spot)}
-                  attrs={attr(catalog.spot)}
-                  onClick={() => openList(catalog.id)}
+                  label="Поступление товаров"
+                  active={state.ui.list === 'receipts' && !draft}
+                  className={lit('fn-receipts')}
+                  attrs={attr('fn-receipts')}
+                  onClick={() => openList('receipts')}
                 />
-              ))
-            : null}
-          {state.ui.section === 'documents' ? (
-            <>
+                <FunctionItem
+                  label="Реализация товаров"
+                  active={state.ui.list === 'sales' && !draft}
+                  className={lit('fn-sales')}
+                  attrs={attr('fn-sales')}
+                  onClick={() => openList('sales')}
+                />
+              </>
+            ) : null}
+            {state.ui.section === 'reports' ? (
               <FunctionItem
-                label="Поступление товаров"
-                active={state.ui.list === 'receipts' && !draft}
-                className={lit('fn-receipts')}
-                attrs={attr('fn-receipts')}
-                onClick={() => openList('receipts')}
+                label="Остатки товаров"
+                active={state.ui.list === 'balances' && !draft}
+                className={lit('fn-balances')}
+                attrs={attr('fn-balances')}
+                onClick={() => openList('balances')}
               />
+            ) : null}
+            {state.ui.section === 'config' ? (
               <FunctionItem
-                label="Реализация товаров"
-                active={state.ui.list === 'sales' && !draft}
-                className={lit('fn-sales')}
-                attrs={attr('fn-sales')}
-                onClick={() => openList('sales')}
+                active
+                label="Дерево объектов"
+                onClick={() => send({ op: 'open-section', section: 'config' })}
               />
-            </>
-          ) : null}
-          {state.ui.section === 'reports' ? (
-            <FunctionItem
-              label="Остатки товаров"
-              active={state.ui.list === 'balances' && !draft}
-              className={lit('fn-balances')}
-              attrs={attr('fn-balances')}
-              onClick={() => openList('balances')}
-            />
-          ) : null}
-          {state.ui.section === 'config' ? (
-            <FunctionItem
-              active
-              label="Дерево объектов"
-              onClick={() => send({ op: 'open-section', section: 'config' })}
-            />
-          ) : null}
-        </aside>
+            ) : null}
+          </aside>
+        ) : null}
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-white">
           <div
@@ -430,7 +427,10 @@ export const OnecStand = ({ seed, commands, onChange, focus, locked = false }: O
                       send({ op: 'close-form' });
                       return;
                     }
-                    send({ op: 'open-section', section: state.ui.section });
+                    send({
+                      op: 'open-section',
+                      section: state.ui.list ? state.ui.section : 'home',
+                    });
                   }}
                 >
                   ×
@@ -683,9 +683,6 @@ const FunctionItem = ({
 
 const HomePane = ({ onOpen }: { onOpen: (object: OnecList) => void }) => (
   <div className="bg-[#f7f7f7] p-3 group-data-[tier=wide]/stand:p-5">
-    <h2 className="mb-3 text-[16px] font-semibold group-data-[tier=wide]/stand:text-[15px]">
-      Начальная страница
-    </h2>
     <div className="grid gap-3 group-data-[tier=medium]/stand:grid-cols-2 group-data-[tier=wide]/stand:grid-cols-3">
       <HomeGroup title="Справочники">
         <HomeLink label="Контрагенты" onClick={() => onOpen('counterparties')} />
