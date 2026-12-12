@@ -30,6 +30,12 @@ type GradeState = { kind: 'idle' } | { kind: 'pass' } | { kind: 'fail'; failure:
 
 const commandLine = (command: OnecCommand): string => {
   switch (command.op) {
+    case 'set-stock-floor':
+      return 'минимум после продажи ' + command.qty;
+    case 'check-posting':
+      return 'проверить проведение без записи';
+    case 'set-line-qty':
+      return 'количество в строке ' + (command.index + 1) + ' = ' + command.qty;
     case 'open-section':
       return `раздел ${command.section}`;
     case 'open-list':
@@ -200,8 +206,11 @@ export const OnecLabRunner = ({ topicSlug, exercise, conceptId }: OnecLabRunnerP
               );
             })}
           </ol>
-          {currentStep && allDone ? (
-            <p className="text-sm leading-relaxed text-fg">{currentStep.coach}</p>
+          {currentStep && !currentStep.focus && !allDone ? (
+            <p role="status" className="text-sm leading-relaxed text-fg">
+              <strong>{currentStep.title}. </strong>
+              {currentStep.coach}
+            </p>
           ) : null}
         </aside>
         <div ref={standRef} className="relative min-w-0">
@@ -211,7 +220,7 @@ export const OnecLabRunner = ({ topicSlug, exercise, conceptId }: OnecLabRunnerP
             onChange={update}
             focus={allDone ? undefined : currentStep?.focus}
           />
-          {currentStep && !allDone ? (
+          {currentStep?.focus && !allDone ? (
             <OnecCoach
               rootRef={standRef}
               title={currentStep.title}

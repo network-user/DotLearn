@@ -49,6 +49,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       ref={ref}
       type={type}
       disabled={disabled || loading}
+      data-glass="control"
       {...rest}
       className={cx(
         'relative inline-flex items-center justify-center font-medium tracking-snug select-none',

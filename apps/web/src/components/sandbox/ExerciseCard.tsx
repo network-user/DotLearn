@@ -63,7 +63,11 @@ export const ExerciseCard = ({
           <header className="flex items-start justify-between gap-3">
             <div className="min-w-0 space-y-2">
               <div className="flex items-center gap-2">
-                <span className="eyebrow font-mono">{type}</span>
+                <span className="eyebrow font-mono">
+                  {type === 'theory-quiz' || type === 'fill-in-blanks' || type === 'predict-output'
+                    ? t(`formats.${type}`, { defaultValue: type })
+                    : type}
+                </span>
                 {status !== 'idle' && (
                   <Badge tone={statusTone} variant="outline">
                     {t(`exercise.status.${status === 'pass' ? 'pass' : 'fail'}` as const)}

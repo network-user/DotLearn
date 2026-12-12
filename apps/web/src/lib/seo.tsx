@@ -19,7 +19,7 @@ export interface SeoProps {
   robots?: string | undefined;
   ogType?: 'website' | 'article' | undefined;
   ogImagePath?: string | undefined;
-  lang?: 'ru' | 'en' | undefined;
+  lang?: import('@dotlearn/contracts').TopicLanguage | undefined;
   alternates?: SeoAlternates | undefined;
 }
 
@@ -83,7 +83,8 @@ export const Seo = ({
   useEffect(() => {
     const fullTitle = title ? `${title} · ${SITE_NAME}` : SITE_NAME;
     document.title = fullTitle;
-    document.documentElement.lang = lang;
+    // i18n and EnLayout own the document language and direction. The
+    // SEO locale describes the material, not the selected UI.
 
     upsertMeta('name', 'description', description);
     upsertMeta('name', 'robots', robots);
@@ -91,7 +92,14 @@ export const Seo = ({
     upsertMeta('property', 'og:title', fullTitle);
     upsertMeta('property', 'og:description', description);
     upsertMeta('property', 'og:type', ogType);
-    upsertMeta('property', 'og:locale', lang === 'en' ? 'en_US' : 'ru_RU');
+    upsertMeta(
+      'property',
+      'og:locale',
+      new Intl.Locale(lang)
+        .maximize()
+        .baseName.replace(/-[A-Z][a-z]{3}-/, '-')
+        .replace('-', '_'),
+    );
     upsertMeta('property', 'og:site_name', SITE_NAME);
 
     upsertMeta('name', 'twitter:card', 'summary_large_image');

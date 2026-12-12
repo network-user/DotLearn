@@ -39,7 +39,8 @@ import {
   readStoredInterviewDirection,
   writeStoredInterviewDirection,
 } from '@/lib/interview-directions';
-import { getCurrentLanguage } from '@/lib/i18n';
+import { getInterfaceLanguage } from '@/lib/i18n';
+import { useInterviewCatalog } from '@/lib/interview-assets';
 import {
   db,
   INTERVIEW_TOPIC_SLUG,
@@ -94,7 +95,7 @@ export const InterviewExamPage = () => {
   const { t } = useTranslation('interview');
   const navigate = useNavigate();
   const search = useSearch({ strict: false }) as InterviewExamSearch;
-  const locale = getCurrentLanguage();
+  const locale = getInterfaceLanguage();
   const activeDirection: InterviewDirection =
     search.direction && isInterviewDirection(search.direction)
       ? search.direction
@@ -445,6 +446,8 @@ interface ExamSessionProps {
 const ExamSession = ({ session, setSession, directionLabel: directionBadge }: ExamSessionProps) => {
   const { t } = useTranslation('interview');
   const { pool, index } = session;
+  const locale = getInterfaceLanguage();
+  const catalog = useInterviewCatalog(locale);
   const current = pool[index];
   const [exercise, setExercise] = useState<Exercise | undefined>(undefined);
   const finished = index >= pool.length;
@@ -519,13 +522,13 @@ const ExamSession = ({ session, setSession, directionLabel: directionBadge }: Ex
     let cancelled = false;
     setExercise(undefined);
     if (!current) return;
-    void loadExerciseById(current).then((loaded) => {
+    void loadExerciseById(current, locale).then((loaded) => {
       if (!cancelled) setExercise(loaded);
     });
     return () => {
       cancelled = true;
     };
-  }, [current]);
+  }, [current, locale]);
 
   if (finished) {
     return (
@@ -549,7 +552,7 @@ const ExamSession = ({ session, setSession, directionLabel: directionBadge }: Ex
               <Badge tone="accent" variant="outline">
                 {directionBadge}
               </Badge>
-              {current && <span>{current.categoryLabel}</span>}
+              {current && <span>{catalog?.[current.qid]?.category ?? current.categoryLabel}</span>}
             </span>
           </div>
           <div className="h-1 rounded-full bg-surface-2 overflow-hidden">
@@ -571,7 +574,7 @@ const ExamSession = ({ session, setSession, directionLabel: directionBadge }: Ex
 
       {exercise ? (
         <ExerciseRunner
-          key={`${current?.path}:${current?.exerciseId}`}
+          key={`${locale}:${current?.path}:${current?.exerciseId}`}
           topicSlug={INTERVIEW_TOPIC_SLUG}
           exercise={exercise}
         />
@@ -733,19 +736,20 @@ const DebriefItem = ({ meta, position, result, onRetry }: DebriefItemProps) => {
   const { t } = useTranslation('interview');
   const [exercise, setExercise] = useState<Exercise | undefined>(undefined);
   const [expanded, setExpanded] = useState(false);
+  const locale = getInterfaceLanguage();
+  const catalog = useInterviewCatalog(locale);
 
   useEffect(() => {
     let cancelled = false;
-    void loadExerciseById(meta).then((loaded) => {
+    void loadExerciseById(meta, locale).then((loaded) => {
       if (!cancelled) setExercise(loaded);
     });
     return () => {
       cancelled = true;
     };
-  }, [meta]);
+  }, [meta, locale]);
 
   const question = getInterviewQuestion(meta.qid);
-  const locale = getCurrentLanguage();
   const conceptLink = useMemo(() => {
     if (!question) return undefined;
     const related = relatedTopicsForQuestion(question);
@@ -785,7 +789,9 @@ const DebriefItem = ({ meta, position, result, onRetry }: DebriefItemProps) => {
                 <Badge tone="neutral" variant="outline">
                   {t('exam.difficulty', { level: meta.difficulty })}
                 </Badge>
-                <span className="text-[12px] text-fg-subtle">{meta.categoryLabel}</span>
+                <span className="text-[12px] text-fg-subtle">
+                  {catalog?.[meta.qid]?.category ?? meta.categoryLabel}
+                </span>
               </div>
               <p className="text-sm text-fg leading-snug">
                 {exercise ? exercise.prompt : <Skeleton className="h-4 w-2/3" />}
@@ -846,7 +852,7 @@ const DebriefItem = ({ meta, position, result, onRetry }: DebriefItemProps) => {
                   className="w-full sm:w-auto"
                 >
                   {t('exam.studyQuestion', {
-                    title: localizedInterviewTitle(question, locale),
+                    title: localizedInterviewTitle(question, locale, catalog),
                   })}
                 </Button>
               </Link>

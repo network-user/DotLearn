@@ -1,15 +1,14 @@
-import { useState } from 'react';
-
 import { Link, useRouterState } from '@tanstack/react-router';
 import { m as motion, useReducedMotion } from 'framer-motion';
 import { MoreHorizontal, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { cx } from '@/components/ui/cx';
-import { Dialog } from '@/components/ui/Dialog';
 import { isNavItemActive, isNavPathActive } from '@/lib/navigation';
 import { primaryNavItems, secondaryNavItems } from '@/lib/navigation-items';
 import { adminPath } from '@/router';
+
+import { NavigationPanel } from './NavigationPanel';
 
 const tabs = primaryNavItems;
 const moreLinks = secondaryNavItems;
@@ -18,7 +17,6 @@ export const BottomTabBar = () => {
   const { t } = useTranslation('nav');
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const reduceMotion = useReducedMotion() ?? false;
-  const [moreOpen, setMoreOpen] = useState(false);
 
   if (pathname.startsWith(adminPath)) {
     return null;
@@ -41,7 +39,7 @@ export const BottomTabBar = () => {
 
   return (
     <>
-      {pathname !== '/search' && (
+      {pathname !== '/search' && !/^\/(?:en\/)?(?:topics|interview)\//.test(pathname) && (
         <Link
           to="/search"
           aria-label={t('openSearch')}
@@ -55,7 +53,7 @@ export const BottomTabBar = () => {
         aria-label={t('primaryNavigation')}
         className="fixed bottom-0 inset-x-0 z-[var(--z-nav)] md:hidden"
       >
-        <div className="glass-chrome border-t border-border-base/70 pb-[var(--safe-bottom)]">
+        <div className="glass-chrome dl-shell-glass border-t border-border-base/70 pb-[var(--safe-bottom)]">
           <ul className="flex items-stretch">
             {tabs.map(({ to, icon: Icon, labelKey }) => {
               const active = isNavPathActive(pathname, to);
@@ -81,62 +79,51 @@ export const BottomTabBar = () => {
               );
             })}
             <li className="flex-1 min-w-0">
-              <button
-                type="button"
-                onClick={() => setMoreOpen(true)}
-                aria-haspopup="dialog"
-                aria-expanded={moreOpen}
-                aria-current={moreActive ? 'page' : undefined}
-                className={cx(
-                  'flex w-full h-[var(--mobile-tabbar-h)] flex-col items-center justify-center gap-1 transition-colors duration-fast',
-                  moreActive ? 'text-accent' : 'text-fg-muted',
-                )}
+              <NavigationPanel
+                title={t('more')}
+                placement="bottom"
+                trigger={
+                  <button
+                    type="button"
+                    data-nav-trigger="more"
+                    aria-current={moreActive ? 'page' : undefined}
+                    className={cx(
+                      'flex w-full h-[var(--mobile-tabbar-h)] flex-col items-center justify-center gap-1 transition-colors duration-fast',
+                      moreActive ? 'text-accent' : 'text-fg-muted',
+                    )}
+                  >
+                    <span className="relative grid place-items-center">
+                      {indicator(moreActive)}
+                      <MoreHorizontal size={20} aria-hidden className="relative" />
+                    </span>
+                    <span className="text-[10px] leading-none tracking-wide truncate max-w-full px-1">
+                      {t('more')}
+                    </span>
+                  </button>
+                }
               >
-                <span className="relative grid place-items-center">
-                  {indicator(moreActive)}
-                  <MoreHorizontal size={20} aria-hidden className="relative" />
-                </span>
-                <span className="text-[10px] leading-none tracking-wide truncate max-w-full px-1">
-                  {t('more')}
-                </span>
-              </button>
+                {(close) =>
+                  moreLinks.map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <Link
+                        key={item.key}
+                        to={item.to}
+                        data-nav-choice=""
+                        onClick={close}
+                        aria-current={isNavItemActive(pathname, item) ? 'page' : undefined}
+                      >
+                        <Icon size={18} aria-hidden />
+                        {t(item.labelKey)}
+                      </Link>
+                    );
+                  })
+                }
+              </NavigationPanel>
             </li>
           </ul>
         </div>
       </nav>
-
-      <Dialog
-        open={moreOpen}
-        onOpenChange={setMoreOpen}
-        title={t('more')}
-        placement="sheet"
-        size="sm"
-      >
-        <ul className="-mx-2 space-y-1">
-          {moreLinks.map((item) => {
-            const Icon = item.icon;
-            const active = isNavItemActive(pathname, item);
-            return (
-              <li key={item.key}>
-                <Link
-                  to={item.to}
-                  onClick={() => setMoreOpen(false)}
-                  aria-current={active ? 'page' : undefined}
-                  className={cx(
-                    'flex items-center gap-3 rounded-lg px-3 min-h-[var(--tap-comfort)] transition-colors',
-                    active ? 'bg-accent/[0.08] text-accent' : 'text-fg hover:bg-surface-2/50',
-                  )}
-                >
-                  <span className="grid place-items-center size-9 rounded-lg border border-border-base text-fg-muted">
-                    <Icon size={18} aria-hidden />
-                  </span>
-                  <span className="text-[15px] font-medium">{t(item.labelKey)}</span>
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
-      </Dialog>
     </>
   );
 };

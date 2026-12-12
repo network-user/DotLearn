@@ -16,6 +16,7 @@ import { resolvePyodideDir, resolvePyodideExtraPackageEntries } from './pyodide-
 import { remarkConceptLinks } from './remark-concept-links.mjs';
 import { INK_THEME, PAPER_THEME } from './src/lib/shiki-themes';
 
+import { interviewAssetsPlugin } from './vite-plugin-interview-assets.mjs';
 import { searchIndexPlugin } from './vite-plugin-search-index';
 import { topicManifestsPlugin } from './vite-plugin-topic-manifests';
 import { topicStatsPlugin } from './vite-plugin-topic-stats';
@@ -173,6 +174,22 @@ const umamiPlugin = (): Plugin => {
   };
 };
 
+const mdxOptions: Parameters<typeof mdx>[0] = {
+  remarkPlugins: [remarkFrontmatter, remarkGfm, remarkMdxFrontmatter, remarkConceptLinks],
+  rehypePlugins: [
+    [
+      rehypeShiki,
+      {
+        themes: { light: PAPER_THEME, dark: INK_THEME },
+        defaultColor: false,
+        cssVariablePrefix: '--shiki-',
+        addLanguageClass: true,
+      },
+    ],
+  ],
+  providerImportSource: '@mdx-js/react',
+};
+
 export default defineConfig({
   plugins: [
     cspPlugin(),
@@ -181,23 +198,10 @@ export default defineConfig({
     topicManifestsPlugin(),
     topicStatsPlugin(),
     searchIndexPlugin(),
+    interviewAssetsPlugin(__dirname, mdxOptions),
     {
       enforce: 'pre',
-      ...mdx({
-        remarkPlugins: [remarkFrontmatter, remarkGfm, remarkMdxFrontmatter, remarkConceptLinks],
-        rehypePlugins: [
-          [
-            rehypeShiki,
-            {
-              themes: { light: PAPER_THEME, dark: INK_THEME },
-              defaultColor: false,
-              cssVariablePrefix: '--shiki-',
-              addLanguageClass: true,
-            },
-          ],
-        ],
-        providerImportSource: '@mdx-js/react',
-      }),
+      ...mdx(mdxOptions),
     },
     react(),
     VitePWA({
@@ -366,17 +370,6 @@ export default defineConfig({
           }
           if (normalized.includes('/packages/contracts/') || id.includes('node_modules/zod')) {
             return 'contracts';
-          }
-          if (normalized.includes('/packages/lesson-engine/')) {
-            // Separate package exports. A shared chunk would ship them with the shell.
-            if (normalized.includes('/runtime/clinic/')) return undefined;
-            if (
-              normalized.includes('/runtime/designer/') ||
-              normalized.includes('/runners/designer')
-            ) {
-              return undefined;
-            }
-            return 'lesson-engine';
           }
           if (normalized.includes('/src/lib/interview.ts')) return 'interview-data';
           if (normalized.includes('\0virtual:search-index/en')) return 'search-index-en';

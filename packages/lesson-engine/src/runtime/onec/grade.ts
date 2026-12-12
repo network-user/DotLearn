@@ -64,6 +64,23 @@ const queryMatches = (
 
 export const expectHolds = (state: OnecState, assertion: OnecStepExpect | OnecGoal): boolean => {
   switch (assertion.kind) {
+    case 'stock-floor':
+      return state.stockFloor === assertion.qty;
+    case 'posting-check': {
+      const expected = assertion.impact;
+      const check = state.postingCheck;
+      return (
+        check?.doc === assertion.doc &&
+        check.code === assertion.result &&
+        (!expected ||
+          check.impact.some(
+            (row) =>
+              sameName(row.productName, expected.product) &&
+              sameName(row.warehouseName, expected.warehouse) &&
+              close(row.after, expected.after),
+          ))
+      );
+    }
     case 'section':
       return state.ui.section === assertion.equals;
     case 'list':

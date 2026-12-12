@@ -8,7 +8,7 @@ export interface StructuralFinding {
 }
 
 export const languageOfFile = (filename: string): string =>
-  /\.([a-z]{2})\.(?:ya?ml|mdx)$/.exec(filename)?.[1] ?? 'unknown';
+  /\.([a-z]{2}(?:-Hans)?)\.(?:ya?ml|mdx)$/.exec(filename)?.[1] ?? 'unknown';
 
 const expectedShape = (exercise: Exercise): string => {
   switch (exercise.type) {

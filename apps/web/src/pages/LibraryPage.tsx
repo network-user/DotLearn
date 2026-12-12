@@ -30,7 +30,7 @@ import { THEORY_HIGHLIGHTS_ENABLED } from '@/lib/feature-flags';
 import { HIGHLIGHT_COLORS, highlightColorOf } from '@/lib/highlight-colors';
 import { loadUserCardSessionCards, type SessionCard } from '@/lib/flashcard-sources';
 import { initFlashcardReview } from '@/lib/flashcards';
-import { getCurrentLanguage } from '@/lib/i18n';
+import { useContentLanguage } from '@/lib/topics';
 import {
   buildNotesMarkdown,
   downloadMarkdown,
@@ -127,7 +127,7 @@ export const LibraryPage = () => {
   const [activeTag, setActiveTag] = useState<string | null>(null);
   const [reviewing, setReviewing] = useState(false);
   const [draft, setDraft] = useState<FlashcardDraft | null>(null);
-  const language = getCurrentLanguage();
+  const language = useContentLanguage();
 
   const resolveTitles = useMemo(() => {
     const topicTitleBySlug = new Map<string, string>();

@@ -259,6 +259,7 @@ export const PredictOutputRunner = ({
           </div>
         ) : expected.kind === 'stdout' ? (
           <textarea
+            dir="ltr"
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
             placeholder={inputHint}

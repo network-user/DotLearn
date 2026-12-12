@@ -1,58 +1,83 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const localesDir = join(here, '..', 'apps', 'web', 'src', 'locales');
-
-const load = (name) => JSON.parse(readFileSync(join(localesDir, name), 'utf8'));
-
-const flatten = (obj, prefix = '') => {
-  const out = new Set();
-  for (const [k, v] of Object.entries(obj)) {
-    const path = prefix ? `${prefix}.${k}` : k;
-    if (v && typeof v === 'object' && !Array.isArray(v)) {
-      for (const p of flatten(v, path)) out.add(p);
-    } else {
-      out.add(path);
+const dir = join(here, '..', 'apps', 'web', 'src', 'locales');
+const uiLocales = ['es', 'pt', 'fr', 'de', 'ar', 'hi', 'zh-Hans', 'ja', 'ko', 'tr'];
+// Secondary tools can deliberately fall back to English. A missing string on
+// the learning path is an error; don't silently turn fallback into coverage.
+const required =
+  /^(common|nav|search|home|topic|runners|theme|nextAction|help|personalize|tracks|notFound|addTopic)\.|^settings\.(?:language\.|contentLanguage)/;
+const suffix = /_(?:zero|one|two|few|many|other)$/;
+const base = (key) => key.replace(suffix, '');
+const problems = [];
+function flatten(value, prefix = '', result = new Map()) {
+  if (typeof value === 'string') {
+    if (!value.trim() || result.has(prefix)) problems.push('Empty or duplicate string: ' + prefix);
+    result.set(prefix, value);
+  } else if (value && typeof value === 'object' && !Array.isArray(value)) {
+    for (const [k, v] of Object.entries(value)) flatten(v, prefix ? prefix + '.' + k : k, result);
+  } else {
+    problems.push('Non-string translation: ' + prefix);
+  }
+  return result;
+}
+const load = (locale) => flatten(JSON.parse(readFileSync(join(dir, locale + '.json'), 'utf8')));
+const fields = (s) => (s.match(/{{[^{}]*}}|<\/?[\w-]+>/g) ?? []).sort().join(' ');
+const keys = (dictionary) => new Set(Array.from(dictionary.keys(), base));
+const en = load('en');
+const reference = keys(en);
+const expected = new Set(['ru', 'en', ...uiLocales].map((lang) => lang + '.json'));
+for (const name of readdirSync(dir).filter((file) => file.endsWith('.json'))) {
+  if (!expected.has(name)) problems.push('Unregistered locale: ' + name);
+}
+function audit(locale, full) {
+  const values = load(locale);
+  const known = keys(values);
+  for (const key of reference) {
+    if ((full || required.test(key)) && !known.has(key)) problems.push(locale + ' missing ' + key);
+  }
+  for (const [key, text] of values) {
+    const id = base(key);
+    if (!reference.has(id)) {
+      problems.push(locale + ' unknown ' + key);
+      continue;
+    }
+    const source = en.get(key) ?? en.get(id) ?? en.get(id + '_other');
+    if (!full && (!source || fields(text) !== fields(source))) {
+      problems.push(locale + ' interpolation or tag mismatch: ' + key);
+    }
+    // A non-inflected label is a valid count form. If plural suffixes are
+    // provided instead, all categories of this locale must be covered.
+    if (!full && suffix.test(key) && !values.has(id)) {
+      for (const form of new Intl.PluralRules(locale).resolvedOptions().pluralCategories) {
+        if (!values.has(id + '_' + form))
+          problems.push(locale + ' missing plural ' + id + '_' + form);
+      }
     }
   }
-  return out;
-};
-
-// i18next plural categories differ per locale (ru has few/many, en only one/other),
-// so compare base keys with the plural suffix stripped — a feature must exist in both
-// files, even if each carries its own set of CLDR plural forms.
-const PLURAL_SUFFIXES = new Set(['zero', 'one', 'two', 'few', 'many', 'other']);
-
-const baseKey = (key) => {
-  const cut = key.lastIndexOf('_');
-  if (cut === -1) return key;
-  return PLURAL_SUFFIXES.has(key.slice(cut + 1)) ? key.slice(0, cut) : key;
-};
-
-const baseSet = (keys) => new Set([...keys].map(baseKey));
-
-const ru = baseSet(flatten(load('ru.json')));
-const en = baseSet(flatten(load('en.json')));
-
-const ruOnly = [...ru].filter((k) => !en.has(k)).sort();
-const enOnly = [...en].filter((k) => !ru.has(k)).sort();
-
-if (ruOnly.length === 0 && enOnly.length === 0) {
-  console.log(`i18n parity OK — ${ru.size} base keys in both ru.json and en.json`);
-  process.exit(0);
+  if (!full) {
+    const nonEnglish = [...values].filter(([key, text]) => text !== en.get(key)).length;
+    if (nonEnglish < values.size * 0.8)
+      problems.push(locale + ' appears to duplicate the English locale');
+    console.log(
+      locale +
+        ': ' +
+        known.size +
+        '/' +
+        reference.size +
+        ' localized, ' +
+        (reference.size - known.size) +
+        ' English fallbacks',
+    );
+  }
 }
-
-console.error('i18n parity FAILED — every key must exist in both ru.json and en.json.\n');
-if (ruOnly.length > 0) {
-  console.error(`Missing from en.json (${ruOnly.length}):`);
-  for (const k of ruOnly) console.error(`  ${k}`);
-  console.error('');
+audit('ru', true);
+for (const locale of uiLocales) audit(locale, false);
+if (problems.length) {
+  console.error([...new Set(problems)].join('\n'));
+  process.exitCode = 1;
+} else {
+  console.log('i18n OK: RU/EN key parity, 12 UI languages, all core messages present.');
 }
-if (enOnly.length > 0) {
-  console.error(`Missing from ru.json (${enOnly.length}):`);
-  for (const k of enOnly) console.error(`  ${k}`);
-  console.error('');
-}
-process.exit(1);

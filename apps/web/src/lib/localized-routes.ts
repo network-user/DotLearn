@@ -1,8 +1,14 @@
-import { getCurrentLanguage, setLanguage, type SupportedLanguage } from './i18n';
+import {
+  getInterfaceLanguage,
+  setLanguage,
+  type InterfaceLanguage,
+  type SupportedLanguage,
+} from './i18n';
 
 export type LanguageNavigate = (options: {
   to: string;
   search?: Record<string, unknown>;
+  hash?: string;
   replace?: boolean;
 }) => void | Promise<unknown>;
 
@@ -26,7 +32,7 @@ export const routeLanguageFromPathname = (pathname: string): SupportedLanguage |
 
 export const localizedPathForLanguage = (
   pathname: string,
-  lang: SupportedLanguage,
+  lang: InterfaceLanguage,
 ): string | undefined => {
   if (lang === 'en') {
     if (pathname === '/' || pathname === '/en') return pathname === '/en' ? undefined : '/en';
@@ -46,7 +52,7 @@ export const localizedPathForLanguage = (
   }
 
   if (pathname === '/en') return '/';
-  if (!pathname.startsWith('/en')) return undefined;
+  if (!pathname.startsWith('/en/')) return undefined;
 
   const stripped = pathname.slice(3) || '/';
   if (stripped === '/') return '/';
@@ -65,26 +71,35 @@ export const localizedPathForLanguage = (
 };
 
 export const applyLanguageSelection = async (
-  lang: SupportedLanguage,
+  lang: InterfaceLanguage,
   options: {
     pathname: string;
     search?: Record<string, unknown>;
+    hash?: string;
     navigate: LanguageNavigate;
+    englishContent?: boolean;
   },
 ): Promise<void> => {
-  const current = getCurrentLanguage();
-  if (lang !== current) await setLanguage(lang);
+  await setLanguage(lang);
+  if (getInterfaceLanguage() !== lang) return;
+  if (lang === 'en' && options.englishContent === false) return;
 
   const routeLanguage = routeLanguageFromPathname(options.pathname);
   if (lang === routeLanguage) return;
 
   const localizedPath = localizedPathForLanguage(options.pathname, lang);
   if (localizedPath) {
-    const navOptions: { to: string; search?: Record<string, unknown>; replace: boolean } = {
+    const navOptions: {
+      to: string;
+      search?: Record<string, unknown>;
+      hash?: string;
+      replace: boolean;
+    } = {
       to: localizedPath,
       replace: true,
     };
     if (options.search !== undefined) navOptions.search = options.search;
+    if (options.hash) navOptions.hash = options.hash;
     await options.navigate(navOptions);
   }
 };

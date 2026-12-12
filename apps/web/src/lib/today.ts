@@ -6,7 +6,7 @@ import {
   type CalibrationFlag,
 } from '@dotlearn/lesson-engine';
 
-import type { SupportedLanguage } from './i18n';
+import type { TopicLanguage } from '@dotlearn/contracts';
 import { flashcardTopicSlugs, loadTopicCards, type DeckCard } from './flashcard-decks';
 import { interviewFlashcardSlug, loadInterviewCards } from './interview-flashcards';
 import { db, type AttemptEventRecord } from './progress-db';
@@ -66,7 +66,7 @@ const dueFromCards = (
     .filter((card) => isCardDue(records.get(`${deckSlug}:${card.id}`), now))
     .map((card) => ({ deckSlug, title, sourceLabel, card }));
 
-export const loadDueAcrossDecks = async (language: SupportedLanguage): Promise<DueCard[]> => {
+export const loadDueAcrossDecks = async (language: TopicLanguage): Promise<DueCard[]> => {
   try {
     const now = new Date();
     const allRecords = await db.flashcardReviews.toArray();
@@ -79,7 +79,7 @@ export const loadDueAcrossDecks = async (language: SupportedLanguage): Promise<D
       slugs.map(async (slug) => {
         try {
           const cards = await loadTopicCards(slug, language);
-          const title = topicTitleOf(slug) ?? slug;
+          const title = topicTitleOf(slug, language) ?? slug;
           return dueFromCards(slug, title, title, cards, byKey, now);
         } catch {
           return [] as DueCard[];
@@ -88,7 +88,7 @@ export const loadDueAcrossDecks = async (language: SupportedLanguage): Promise<D
     );
 
     const interviewSlug = interviewFlashcardSlug();
-    const interviewCards = await loadInterviewCards(language);
+    const interviewCards = await loadInterviewCards(language === 'ru' ? 'ru' : 'en');
     const interviewDue = interviewCards
       .filter((card) => isCardDue(byKey.get(`${interviewSlug}:${card.id}`), now))
       .map((card) => ({
@@ -104,9 +104,7 @@ export const loadDueAcrossDecks = async (language: SupportedLanguage): Promise<D
   }
 };
 
-export const loadFailedExercises = async (
-  language: SupportedLanguage,
-): Promise<FailedExercise[]> => {
+export const loadFailedExercises = async (language: TopicLanguage): Promise<FailedExercise[]> => {
   try {
     const failed = await db.progress.where('status').equals('fail').toArray();
     const slugs = [...new Set(failed.map((record) => record.topicSlug))];
@@ -140,7 +138,7 @@ export const loadFailedExercises = async (
       if (!resolved) continue;
       out.push({
         slug: record.topicSlug,
-        title: topicTitleOf(record.topicSlug) ?? record.topicSlug,
+        title: topicTitleOf(record.topicSlug, language) ?? record.topicSlug,
         conceptId: resolved.conceptId,
         exerciseId: record.exerciseId,
         prompt: resolved.prompt,
@@ -153,7 +151,7 @@ export const loadFailedExercises = async (
   }
 };
 
-export const loadDueReExams = async (language: SupportedLanguage): Promise<DueReExam[]> => {
+export const loadDueReExams = async (language: TopicLanguage): Promise<DueReExam[]> => {
   try {
     const now = new Date();
     const records = await db.reExamSchedule.toArray();
@@ -187,7 +185,7 @@ export const loadDueReExams = async (language: SupportedLanguage): Promise<DueRe
       if (!conceptTitle) continue;
       out.push({
         topicSlug: record.topicSlug,
-        topicTitle: topicTitleOf(record.topicSlug) ?? record.topicSlug,
+        topicTitle: topicTitleOf(record.topicSlug, language) ?? record.topicSlug,
         conceptId: record.conceptId,
         conceptTitle,
         due: record.due,
@@ -204,7 +202,7 @@ export const loadDueReExams = async (language: SupportedLanguage): Promise<DueRe
 type ConfidentAttemptEvent = AttemptEventRecord & Required<Pick<AttemptEventRecord, 'confidence'>>;
 
 export const loadCalibrationReview = async (
-  language: SupportedLanguage,
+  language: TopicLanguage,
 ): Promise<CalibrationReviewItem[]> => {
   try {
     const events = await db.attemptEvents.orderBy('id').reverse().limit(1000).toArray();
@@ -266,7 +264,7 @@ export const loadCalibrationReview = async (
         at: event.at,
         item: {
           topicSlug: event.topicSlug,
-          topicTitle: topicTitleOf(event.topicSlug) ?? event.topicSlug,
+          topicTitle: topicTitleOf(event.topicSlug, language) ?? event.topicSlug,
           exerciseId: event.exerciseId,
           exerciseTitle: resolved.prompt,
           ...(resolved.conceptId ? { conceptId: resolved.conceptId } : {}),

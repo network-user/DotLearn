@@ -101,7 +101,7 @@ export const FillInBlanksRunner = ({ topicSlug, exercise, conceptId }: FillInBla
       pulse={pulse}
     >
       <div className="space-y-3">
-        <pre className="rounded-lg border border-border-base bg-code-bg p-3.5 text-[12.5px] font-mono overflow-x-auto whitespace-pre leading-relaxed">
+        <pre className="rounded-lg border border-border-base bg-code-bg p-3.5 text-[12.5px] font-mono overflow-x-auto whitespace-pre-wrap [overflow-wrap:anywhere] leading-relaxed">
           {segments.map((segment, index) =>
             segment.kind === 'text' ? (
               <Fragment key={index}>{segment.value}</Fragment>
@@ -112,7 +112,7 @@ export const FillInBlanksRunner = ({ topicSlug, exercise, conceptId }: FillInBla
                 onChange={(event) => update(segment.value, event.target.value)}
                 placeholder={segment.value}
                 maxLength={200}
-                className="inline-block min-w-[6ch] bg-surface-2 border-b-2 border-accent/60 px-1.5 py-1 sm:py-0 sm:px-1 text-[16px] sm:text-[12.5px] text-accent rounded-sm focus:outline-none focus:border-accent focus:bg-accent/8 transition-colors"
+                className="inline-block min-w-[6ch] max-w-full bg-surface-2 border-b-2 border-accent/60 px-1.5 py-1 sm:py-0 sm:px-1 text-[16px] sm:text-[12.5px] text-accent rounded-sm focus:outline-none focus:border-accent focus:bg-accent/8 transition-colors"
                 style={{ width: `${Math.max(8, (values[segment.value]?.length ?? 0) + 2)}ch` }}
               />
             ),

@@ -41,6 +41,9 @@ export const Surface = forwardRef<HTMLDivElement, SurfaceProps>(function Surface
   return (
     <div
       ref={ref}
+      data-glass={
+        interactive || variant === 'accent' || variant === 'chrome' ? 'surface' : undefined
+      }
       {...rest}
       className={cx(
         'relative rounded-2xl',
@@ -48,7 +51,7 @@ export const Surface = forwardRef<HTMLDivElement, SurfaceProps>(function Surface
         bordered && 'border border-border-base',
         ruleClass[rule],
         interactive &&
-          'cursor-pointer transition-[border-color,box-shadow,transform] duration-med ease-standard hover:border-border-strong hover:shadow-float hover:-translate-y-0.5 active:scale-[var(--press-scale)]',
+          'cursor-pointer transition-[border-color,box-shadow,transform] duration-med ease-standard hover:border-border-strong hover:shadow-float motion-safe:hover:-translate-y-0.5 motion-safe:active:scale-[var(--press-scale)]',
         className,
       )}
     >

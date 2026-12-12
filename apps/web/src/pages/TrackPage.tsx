@@ -13,12 +13,12 @@ import { DualProgressBar } from '@/components/ui/DualProgressBar';
 import { DualProgressRing } from '@/components/ui/DualProgressRing';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Surface } from '@/components/ui/Surface';
-import { getCurrentLanguage } from '@/lib/i18n';
+import { useContentLanguage } from '@/lib/topics';
 import { computeMastery, countReadConcepts, useReadConceptsByTopic } from '@/lib/mastery';
 import { db } from '@/lib/progress-db';
 import { Seo } from '@/lib/seo';
 import { effectiveLanguage, prefetchTopic, topicTitle } from '@/lib/topics';
-import { getTrack, trackMemberSlugs } from '@/lib/tracks';
+import { getTrack, trackDescription, trackMemberSlugs } from '@/lib/tracks';
 import { useVisibleManifests } from '@/lib/use-manifests';
 import topicStats from 'virtual:topic-stats';
 
@@ -44,7 +44,7 @@ export const TrackPage = () => {
   const manifests = useVisibleManifests();
   const progressRecords = useLiveQuery(() => db.progress.toArray(), [], []);
   const readByTopic = useReadConceptsByTopic();
-  const language = getCurrentLanguage();
+  const language = useContentLanguage();
 
   const steps = useMemo<TrackStep[]>(() => {
     if (!track) return [];
@@ -138,7 +138,7 @@ export const TrackPage = () => {
             <h1 className="font-display font-medium text-[clamp(28px,4vw,44px)] leading-tight tracking-tightish text-fg">
               {track.title}
             </h1>
-            <p className="max-w-prose text-sm text-fg-muted">{track.description}</p>
+            <p className="max-w-prose text-sm text-fg-muted">{trackDescription(track, language)}</p>
           </div>
           <DualProgressRing
             reading={aggregate.reading}

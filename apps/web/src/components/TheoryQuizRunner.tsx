@@ -175,7 +175,12 @@ export const TheoryQuizRunner = ({ topicSlug, exercise, conceptId }: TheoryQuizR
                       <Circle size={12} strokeWidth={1.5} />
                     )}
                   </span>
-                  <span className="text-[15px] text-fg leading-relaxed">{choice.text}</span>
+                  <bdi
+                    dir="auto"
+                    className="min-w-0 break-words text-[15px] text-fg leading-relaxed"
+                  >
+                    {choice.text}
+                  </bdi>
                 </label>
               </motion.li>
             );

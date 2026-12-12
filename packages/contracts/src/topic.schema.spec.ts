@@ -39,6 +39,32 @@ const valid = () => ({
 });
 
 describe('TopicManifest', () => {
+  it('accepts a script tag in translated material and requires localized metadata', () => {
+    const base = valid();
+    const chinese = {
+      ...base,
+      availableLanguages: [...base.availableLanguages, 'zh-Hans'],
+      titles: { 'zh-Hans': '操作系统简介' },
+      descriptions: {
+        ...base.descriptions,
+        'zh-Hans': '多语言示例。此处介绍与操作系统相关的基本概念、约束条件以及各章节中的实践练习。',
+      },
+      concepts: base.concepts.map((c) => ({
+        ...c,
+        titles: { 'zh-Hans': '基本概念' },
+        theoryFiles: [...c.theoryFiles, 'theory/01-intro.zh-Hans.mdx'],
+        exerciseFiles: [...c.exerciseFiles, 'exercises/01-intro.zh-Hans.yaml'],
+      })),
+    };
+    expect(TopicManifest.safeParse(chinese).success).toBe(true);
+    expect(TopicManifest.safeParse({ ...chinese, titles: {} }).success).toBe(false);
+    expect(TopicManifest.safeParse({ ...chinese, descriptions: base.descriptions }).success).toBe(
+      false,
+    );
+    expect(languageOfTopicFile('theory/01-intro.zh-Hans.mdx')).toBe('zh-Hans');
+    expect(languageOfTopicFile('theory/01-intro.xx.mdx')).toBeUndefined();
+  });
+
   it('accepts a valid manifest', () => {
     expect(TopicManifest.safeParse(valid()).success).toBe(true);
   });

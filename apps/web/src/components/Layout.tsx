@@ -1,12 +1,21 @@
-import { lazy, Suspense, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
+import { m as motion, useReducedMotion } from 'framer-motion';
 import { ChevronDown, Keyboard, Search, Settings, Shield } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
-import { cx } from '@/components/ui/cx';
 import { useAuth } from '@/lib/auth/AuthContext';
 import { openCommandPalette } from '@/lib/command-palette';
+import { installGlassInteraction } from '@/lib/glass-interaction';
 import { isNavItemActive, isNavPathActive } from '@/lib/navigation';
 import { primaryNavItems, secondaryNavItems, type NavItem } from '@/lib/navigation-items';
 import { openPersonalizeWizard } from '@/lib/personalize-wizard';
@@ -17,11 +26,15 @@ import { BottomTabBar } from './BottomTabBar';
 import { Breadcrumbs } from './Breadcrumbs';
 import { InstallPrompt } from './InstallPrompt';
 import { LanguageSwitcher } from './LanguageSwitcher';
+import { NavigationPanel } from './NavigationPanel';
 import { Onboarding } from './Onboarding';
 import { OnlineIndicator } from './OnlineIndicator';
 import { PersonalizeWizard } from './PersonalizeWizard';
+import { RepositoryLink } from './RepositoryLink';
 import { ShortcutsHost, openShortcuts } from './ShortcutsDialog';
 import { ThemeToggle } from './ThemeToggle';
+
+import './header.css';
 
 // The sync engine (+merge+codec) lives in an async chunk; a static import here would drag it into
 // Layout's eager entry chunk and blow the check:bundle budget. Lazy-load so it only loads for the
@@ -49,19 +62,33 @@ const adminNavItem = (path: string): NavItem => ({
   primary: true,
 });
 
+// Only the lens moves; typography and hit targets keep their positions.
+const ActiveLens = () => {
+  const reduce = useReducedMotion();
+  return reduce ? (
+    <span aria-hidden className="dl-active-lens" />
+  ) : (
+    <motion.span
+      aria-hidden
+      layoutId="headerSectionLens"
+      className="dl-active-lens"
+      transition={{ duration: 0.21, ease: [0.2, 0.75, 0.25, 1] }}
+    />
+  );
+};
+
 const NavLink = ({ to, active, label, clipped }: NavLinkProps) => (
   <Link
     to={to}
     data-nav-link=""
     tabIndex={clipped ? -1 : undefined}
     aria-hidden={clipped ? true : undefined}
-    className={cx(
-      'inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-full px-2.5 text-[13px] font-medium tracking-snug transition-colors duration-fast lg:px-3.5',
-      clipped && 'pointer-events-none invisible',
-      active ? 'bg-fg/[0.07] text-fg' : 'text-fg-muted hover:text-fg hover:bg-fg/[0.04]',
-    )}
+    aria-current={!clipped && active ? 'page' : undefined}
+    data-glass="nav"
+    className={clipped ? 'dl-section-link invisible pointer-events-none' : 'dl-section-link'}
   >
-    {label}
+    {active && !clipped && <ActiveLens />}
+    <span>{label}</span>
   </Link>
 );
 
@@ -80,12 +107,15 @@ const DesktopNav = ({ pathname, showAdminLink }: { pathname: string; showAdminLi
     let alive = true;
     const update = (): void => {
       if (!alive) return;
-      const available = row.clientWidth;
+      const available = row.getBoundingClientRect().width;
+      const bounds = track.getBoundingClientRect();
+      const rtl = getComputedStyle(track).direction === 'rtl';
       const nodes = track.querySelectorAll<HTMLElement>(':scope > [data-nav-link]');
       let next = nodes.length;
       for (let index = 0; index < nodes.length; index += 1) {
-        const node = nodes.item(index);
-        if (node.offsetLeft + node.offsetWidth > available + 1) {
+        const box = nodes.item(index).getBoundingClientRect();
+        const extent = rtl ? bounds.right - box.left : box.right - bounds.left;
+        if (extent > available + 0.5) {
           next = index;
           break;
         }
@@ -113,7 +143,7 @@ const DesktopNav = ({ pathname, showAdminLink }: { pathname: string; showAdminLi
   return (
     <nav aria-label={t('primaryNavigation')} className="hidden min-w-0 flex-1 items-center md:flex">
       <div className="flex min-w-0 flex-1 items-center gap-0.5">
-        <div ref={rowRef} className="relative min-w-0 overflow-hidden">
+        <div ref={rowRef} className="relative min-w-0 overflow-clip">
           <div ref={trackRef} className="flex w-max items-center gap-0.5">
             {links.map((item, index) => (
               <NavLink
@@ -126,49 +156,43 @@ const DesktopNav = ({ pathname, showAdminLink }: { pathname: string; showAdminLi
             ))}
           </div>
         </div>
-        <details
-          key={pathname}
-          className="group/more relative shrink-0 [&>summary]:list-none [&>summary::-webkit-details-marker]:hidden"
+        <NavigationPanel
+          title={t('more')}
+          trigger={
+            <button
+              data-nav-trigger="more"
+              type="button"
+              className="dl-section-link group gap-1"
+              aria-current={menuActive ? 'page' : undefined}
+            >
+              {menuActive && <ActiveLens />}
+              <span>{t('more')}</span>
+              <ChevronDown
+                size={14}
+                aria-hidden
+                className="transition-transform duration-fast group-aria-expanded:rotate-180"
+              />
+            </button>
+          }
         >
-          <summary
-            aria-label={t('more')}
-            className={cx(
-              'inline-flex h-9 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[13px] font-medium tracking-snug transition-colors duration-fast lg:px-3.5',
-              menuActive
-                ? 'bg-fg/[0.07] text-fg'
-                : 'text-fg-muted hover:text-fg hover:bg-fg/[0.04]',
-            )}
-          >
-            {t('more')}
-            <ChevronDown
-              size={14}
-              aria-hidden
-              className="transition-transform duration-fast group-open/more:rotate-180"
-            />
-          </summary>
-          <div className="absolute right-0 top-[calc(100%+6px)] z-[var(--z-sheet)] min-w-[180px] rounded-xl border border-border-base glass-strong bg-surface/95 p-1.5 shadow-float">
-            {menuItems.map((item) => {
+          {(close) =>
+            menuItems.map((item) => {
               const Icon = item.icon;
-              const active = isNavItemActive(pathname, item);
               return (
                 <Link
                   key={item.key}
                   to={item.to}
-                  aria-current={active ? 'page' : undefined}
-                  className={cx(
-                    'flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors duration-fast',
-                    active
-                      ? 'bg-accent/[0.08] text-accent'
-                      : 'text-fg-muted hover:text-fg hover:bg-fg/[0.04]',
-                  )}
+                  data-nav-choice=""
+                  onClick={close}
+                  aria-current={isNavItemActive(pathname, item) ? 'page' : undefined}
                 >
-                  <Icon size={15} aria-hidden />
+                  <Icon size={17} aria-hidden />
                   {t(item.labelKey)}
                 </Link>
               );
-            })}
-          </div>
-        </details>
+            })
+          }
+        </NavigationPanel>
       </div>
     </nav>
   );
@@ -178,13 +202,16 @@ const githubUrl: string = import.meta.env.VITE_GITHUB_URL ?? '';
 
 export const Layout = ({ children }: LayoutProps) => {
   const { t } = useTranslation('nav');
+  useEffect(() => installGlassInteraction(), []);
   const { t: tCommon } = useTranslation('common');
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const navigate = useNavigate();
   const { state: authState } = useAuth();
   const showAdminLink = authState.status === 'authenticated' || pathname.startsWith(adminPath);
 
-  const isActive = (path: string): boolean => isNavPathActive(pathname, path);
+  // The English alias changes the URL, not which section is selected.
+  const sectionPath = pathname.replace(/^\/en(?=\/|$)/, '') || '/';
+  const isActive = (path: string): boolean => isNavPathActive(sectionPath, path);
 
   const handleSearchClick = (): void => {
     if (window.matchMedia('(min-width: 768px)').matches) {
@@ -202,60 +229,68 @@ export const Layout = ({ children }: LayoutProps) => {
       >
         {t('skipToContent', { defaultValue: 'Перейти к содержимому' })}
       </a>
-      <header className="sticky top-0 z-[var(--z-nav)] glass-chrome border-b border-border-base/70">
-        <div className="mx-auto max-w-layout px-[var(--layout-content-gutter)]">
-          <div className="flex h-14 min-w-0 items-center justify-between gap-2 lg:gap-4">
-            <Link to="/" className="group flex items-baseline gap-0.5 shrink-0">
+      <header className="sticky top-0 z-[var(--z-nav)] glass-chrome dl-header">
+        <div className="mx-auto max-w-layout px-2 min-[365px]:px-[var(--layout-content-gutter)]">
+          <div className="flex h-14 min-w-0 items-center justify-between gap-1 sm:gap-2 lg:gap-4">
+            <Link
+              to="/"
+              dir="ltr"
+              aria-label=".learn"
+              className="dl-brand inline-flex h-11 items-center gap-0.5 shrink-0 rounded-full"
+            >
               <span className="font-display font-semibold text-[22px] leading-none text-accent">
                 .
               </span>
               <span className="font-display font-semibold text-[21px] leading-none text-fg tracking-tightish">
-                learn
+                l<span>earn</span>
               </span>
             </Link>
 
-            <DesktopNav pathname={pathname} showAdminLink={showAdminLink} />
+            <DesktopNav pathname={sectionPath} showAdminLink={showAdminLink} />
 
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={handleSearchClick}
-                aria-label={t('openSearch')}
-                title={t('openSearch')}
-                className="group inline-flex items-center gap-2 h-9 rounded-full border border-border-base/70 text-fg-muted hover:text-fg hover:bg-fg/[0.04] transition-colors px-2.5 lg:px-3.5"
-              >
-                <Search size={15} aria-hidden />
-                <span className="hidden text-[13px] lg:inline">{t('openSearch')}</span>
-              </button>
-              <button
-                type="button"
-                onClick={openShortcuts}
-                aria-label={t('openShortcuts')}
-                title={t('openShortcuts')}
-                className="hidden items-center justify-center rounded-md border border-border-base px-2 py-1.5 text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg lg:inline-flex"
-              >
-                <Keyboard size={15} aria-hidden />
-              </button>
-              <LanguageSwitcher />
-              <ThemeToggle />
-              <Link
-                to="/settings"
-                aria-label={t('settings')}
-                title={t('settings')}
-                className={cx(
-                  'hidden md:inline-flex items-center justify-center rounded-md border border-border-base px-2 py-1.5 transition-colors',
-                  isActive('/settings')
-                    ? 'text-fg bg-fg/[0.06]'
-                    : 'text-fg-muted hover:text-fg hover:bg-surface-2',
-                )}
-              >
-                <Settings size={15} aria-hidden />
-              </Link>
-              <OnlineIndicator />
-              <Suspense fallback={null}>
-                <SyncIndicator />
-              </Suspense>
-              <span className="hidden lg:block h-5 w-px bg-border-base mx-1" aria-hidden />
+            <div className="dl-header-tools flex items-center shrink-0 gap-1 sm:gap-2">
+              <div className="dl-control-strip inline-flex items-center">
+                <button
+                  type="button"
+                  onClick={handleSearchClick}
+                  aria-label={t('openSearch')}
+                  title={t('openSearch')}
+                  data-glass="nav"
+                  className="dl-action inline-flex gap-2 xl:px-3"
+                >
+                  <Search size={18} aria-hidden />
+                  <span className="hidden text-[13px] xl:inline">{t('openSearch')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={openShortcuts}
+                  aria-label={t('openShortcuts')}
+                  title={t('openShortcuts')}
+                  data-glass="nav"
+                  className="dl-action hidden lg:inline-flex"
+                >
+                  <Keyboard size={18} aria-hidden />
+                </button>
+                <RepositoryLink />
+                <LanguageSwitcher />
+                <ThemeToggle />
+                <Link
+                  to="/settings"
+                  aria-label={t('settings')}
+                  title={t('settings')}
+                  data-glass="nav"
+                  className="dl-action hidden md:inline-flex"
+                  aria-current={isActive('/settings') ? 'page' : undefined}
+                >
+                  <Settings size={18} aria-hidden />
+                </Link>
+              </div>
+              <div className="dl-status flex items-center gap-1 empty:hidden">
+                <OnlineIndicator />
+                <Suspense fallback={null}>
+                  <SyncIndicator />
+                </Suspense>
+              </div>
               <AddTopicButton />
             </div>
           </div>

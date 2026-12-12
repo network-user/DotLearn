@@ -13,11 +13,10 @@ import {
   loadSearchEntries,
   searchContentEntries,
   searchInterviewEntries,
-  searchLanguageOf,
   type SearchEntry,
   type SearchSnippet,
 } from '@/lib/content-search';
-import { getCurrentLanguage } from '@/lib/i18n';
+import { useContentLanguage } from '@/lib/topics';
 import { Seo } from '@/lib/seo';
 import { conceptTitle, topicTitle } from '@/lib/topics';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
@@ -69,7 +68,7 @@ const HighlightedText = ({ text, query }: { text: string; query: string }) => {
 };
 
 export const SearchPage = () => {
-  const { t, i18n } = useTranslation('search');
+  const { t } = useTranslation('search');
   const { t: tNav } = useTranslation('nav');
   const search = useSearch({ from: '/search' });
   const navigate = useNavigate();
@@ -81,8 +80,8 @@ export const SearchPage = () => {
   const [interview, setInterview] = useState<InterviewQuestionMeta[]>([]);
   const [activeIndex, setActiveIndex] = useState(0);
 
-  const language = searchLanguageOf(i18n.resolvedLanguage);
-  const uiLanguage = getCurrentLanguage();
+  const uiLanguage = useContentLanguage();
+  const language = uiLanguage;
   const debouncedInput = useDebouncedValue(input, 250);
 
   useEffect(() => {
@@ -130,7 +129,7 @@ export const SearchPage = () => {
     const topics: SearchResult[] = [];
     for (const manifest of manifests) {
       const haystack =
-        `${manifest.title} ${manifest.titleEn ?? ''} ${manifest.tags.join(' ')} ${manifest.slug}`.toLowerCase();
+        `${topicTitle(manifest, uiLanguage)} ${manifest.title} ${manifest.titleEn ?? ''} ${manifest.tags.join(' ')} ${manifest.slug}`.toLowerCase();
       if (!haystack.includes(q)) continue;
       topics.push({
         kind: 'topic',
@@ -149,6 +148,7 @@ export const SearchPage = () => {
     for (const manifest of manifests) {
       for (const concept of manifest.concepts) {
         if (
+          !conceptTitle(concept, uiLanguage).toLowerCase().includes(q) &&
           !concept.title.toLowerCase().includes(q) &&
           !(concept.titleEn?.toLowerCase().includes(q) ?? false)
         )

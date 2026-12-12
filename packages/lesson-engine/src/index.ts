@@ -25,10 +25,19 @@ export {
   draftReceipt,
   gradeOnecSession,
   onecBalances,
+  onecMovements,
   OnecCommandError,
   replayOnec,
 } from './runtime/onec';
-export type { BalanceRow, OnecGrade, OnecState, Receipt, ReceiptDraft } from './runtime/onec';
+export type {
+  BalanceRow,
+  StockMovement,
+  PostingCheck,
+  OnecGrade,
+  OnecState,
+  Receipt,
+  ReceiptDraft,
+} from './runtime/onec';
 export type {
   CommitSnapshot,
   ExecResult,

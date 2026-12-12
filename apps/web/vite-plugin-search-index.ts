@@ -4,13 +4,15 @@ import { basename, join, resolve } from 'node:path';
 import type { Plugin } from 'vite';
 import { parse as parseYaml } from 'yaml';
 
+import { SUPPORTED_LANGUAGES as SEARCH_LANGUAGES } from './src/lib/material-languages';
+
 const VIRTUAL_BASE = 'virtual:search-index';
-const SEARCH_LANGUAGES = ['ru', 'en'] as const;
 const virtualId = (language: SearchLanguage): string => `${VIRTUAL_BASE}/${language}`;
 const resolvedId = (language: SearchLanguage): string => `\0${virtualId(language)}`;
 
-const THEORY_SUFFIX = /\.(en|ru)\.mdx$/;
-const EXERCISE_SUFFIX = /\.(en|ru)\.yaml$/;
+const LOCALES = SEARCH_LANGUAGES.join('|');
+const THEORY_SUFFIX = new RegExp('\\.(' + LOCALES + ')\\.mdx$');
+const EXERCISE_SUFFIX = new RegExp('\\.(' + LOCALES + ')\\.yaml$');
 const FRONTMATTER = /^---\r?\n[\s\S]*?\r?\n---\r?\n/;
 const IMPORT_EXPORT_LINE = /^\s*(import|export)\b.*$/gm;
 const FENCED_CODE = /```[\s\S]*?```/g;
@@ -34,12 +36,16 @@ const clampText = (text: string): string => {
 type ConceptManifest = {
   id: string;
   title: string;
+  titleEn?: string;
+  titles?: Partial<Record<SearchLanguage, string>>;
   theoryFiles?: string[];
   exerciseFiles?: string[];
 };
 
 type Manifest = {
   title: string;
+  titleEn?: string;
+  titles?: Partial<Record<SearchLanguage, string>>;
   concepts: ConceptManifest[];
 };
 
@@ -55,6 +61,9 @@ interface SearchEntry {
   text: string;
 }
 
+const translatedTitle = (row: Manifest | ConceptManifest, lang: SearchLanguage) =>
+  lang === 'ru' ? row.title : (row.titles?.[lang] ?? row.titleEn ?? row.title);
+
 type EmittedEntry = Omit<SearchEntry, 'language'>;
 
 const entriesForLanguage = (entries: SearchEntry[], language: SearchLanguage): EmittedEntry[] => {
@@ -64,7 +73,11 @@ const entriesForLanguage = (entries: SearchEntry[], language: SearchLanguage): E
   }
   const emitted: EmittedEntry[] = [];
   for (const entry of entries) {
-    const keep = slugsWithLanguage.has(entry.slug) ? entry.language === language : true;
+    // The English index includes Russian-only topics. Other locales are deltas,
+    // combined client-side so ~2 MB of fallback entries are not emitted ten times.
+    const keep =
+      entry.language === language ||
+      (language === 'en' && entry.language === 'ru' && !slugsWithLanguage.has(entry.slug));
     if (!keep) continue;
     emitted.push({
       type: entry.type,
@@ -194,8 +207,8 @@ export const searchIndexPlugin = (): Plugin => {
           type: 'concept',
           slug,
           conceptId: concept.id,
-          topicTitle: manifest.title,
-          conceptTitle: concept.title,
+          topicTitle: translatedTitle(manifest, language),
+          conceptTitle: translatedTitle(concept, language),
           language,
           text,
         });
@@ -222,8 +235,8 @@ export const searchIndexPlugin = (): Plugin => {
           type: 'exercise',
           slug,
           conceptId: concept.id,
-          topicTitle: manifest.title,
-          conceptTitle: concept.title,
+          topicTitle: translatedTitle(manifest, language),
+          conceptTitle: translatedTitle(concept, language),
           language,
           text,
         });
@@ -233,8 +246,18 @@ export const searchIndexPlugin = (): Plugin => {
     return entries;
   };
 
+  let index: SearchEntry[] | undefined;
+  const watched = new Set<string>();
   return {
     name: 'dotlearn-search-index',
+    buildStart() {
+      index = undefined;
+      watched.clear();
+    },
+    watchChange() {
+      index = undefined;
+      watched.clear();
+    },
     resolveId(id) {
       for (const language of SEARCH_LANGUAGES) {
         if (id === virtualId(language)) return resolvedId(language);
@@ -246,7 +269,8 @@ export const searchIndexPlugin = (): Plugin => {
       if (!language) {
         return undefined;
       }
-      const entries = buildIndex((file) => this.addWatchFile(file));
+      const entries = (index ??= buildIndex((file) => watched.add(file)));
+      for (const path of watched) this.addWatchFile(path);
       const emitted = entriesForLanguage(entries, language);
       return `export default ${JSON.stringify(JSON.stringify(emitted))};`;
     },

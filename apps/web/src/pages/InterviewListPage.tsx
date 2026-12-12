@@ -18,13 +18,15 @@ import { Surface } from '@/components/ui/Surface';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { categoryOfSlug } from '@/lib/catalog-categories';
 import { useForcedContentLanguage } from '@/lib/forced-language';
-import { getCurrentLanguage } from '@/lib/i18n';
+import { getInterfaceLanguage } from '@/lib/i18n';
+import { useInterviewCatalog } from '@/lib/interview-assets';
 import {
   filterByDirection,
   getInterviewCategories,
   getInterviewIndex,
   getInterviewStages,
   localizedInterviewTitle,
+  localizedInterviewMeta,
   topicSlugsForCategory,
 } from '@/lib/interview';
 import {
@@ -197,9 +199,10 @@ export const InterviewListPage = () => {
     patch({ forMe: forMe ? undefined : true });
   };
 
-  const locale = getCurrentLanguage();
+  const locale = forcedLanguage ?? getInterfaceLanguage();
+  const catalog = useInterviewCatalog(locale);
   const titleOf = (question: InterviewQuestionMeta): string =>
-    localizedInterviewTitle(question, locale);
+    localizedInterviewTitle(question, locale, catalog);
 
   const directionIndex = useMemo(
     () => filterByDirection(getInterviewIndex(), activeDirection),
@@ -213,7 +216,7 @@ export const InterviewListPage = () => {
 
   const visible = useMemo(() => {
     const title = (question: InterviewQuestionMeta): string =>
-      localizedInterviewTitle(question, locale);
+      localizedInterviewTitle(question, locale, catalog);
     const needle = normalize(query);
     const filtered = directionIndex.filter((question) => {
       if (category !== 'all' && question.category !== category) return false;
@@ -233,7 +236,7 @@ export const InterviewListPage = () => {
     const byTitle = (a: InterviewQuestionMeta, b: InterviewQuestionMeta): number =>
       title(a).localeCompare(title(b), locale);
 
-    const sorted = [...filtered];
+    const sorted = filtered.map((q) => localizedInterviewMeta(q, catalog));
     if (sort === 'title') {
       sorted.sort(byTitle);
     } else if (sort === 'topic') {
@@ -246,7 +249,19 @@ export const InterviewListPage = () => {
       sorted.sort((a, b) => a.id - b.id);
     }
     return sorted;
-  }, [query, category, stage, status, sort, studiedIds, locale, forMe, profile, directionIndex]);
+  }, [
+    query,
+    category,
+    stage,
+    status,
+    sort,
+    studiedIds,
+    locale,
+    catalog,
+    forMe,
+    profile,
+    directionIndex,
+  ]);
 
   const studiedCount = useMemo(
     () => directionIndex.filter((question) => studiedIds.has(question.id)).length,

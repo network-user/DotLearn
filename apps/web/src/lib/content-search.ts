@@ -2,13 +2,25 @@ import type { SearchEntry } from 'virtual:search-index';
 
 export type { SearchEntry };
 
-export type SearchLanguage = 'en' | 'ru';
+export type SearchLanguage = import('@dotlearn/contracts').TopicLanguage;
 
 export const MIN_SEARCH_QUERY_LENGTH = 2;
 export const SNIPPET_RADIUS = 60;
 
-export const searchLanguageOf = (resolvedLanguage: string | undefined): SearchLanguage =>
-  resolvedLanguage === 'en' ? 'en' : 'ru';
+const indexes = {
+  ru: () => import('virtual:search-index/ru'),
+  en: () => import('virtual:search-index/en'),
+  es: () => import('virtual:search-index/es'),
+  pt: () => import('virtual:search-index/pt'),
+  fr: () => import('virtual:search-index/fr'),
+  de: () => import('virtual:search-index/de'),
+  ar: () => import('virtual:search-index/ar'),
+  hi: () => import('virtual:search-index/hi'),
+  'zh-Hans': () => import('virtual:search-index/zh-Hans'),
+  ja: () => import('virtual:search-index/ja'),
+  ko: () => import('virtual:search-index/ko'),
+  tr: () => import('virtual:search-index/tr'),
+} satisfies Record<SearchLanguage, () => Promise<{ default: string }>>;
 
 const searchEntriesCache = new Map<SearchLanguage, Promise<SearchEntry[]>>();
 
@@ -17,15 +29,14 @@ export const loadSearchEntries = async (language: SearchLanguage): Promise<Searc
   if (cached) return cached;
 
   const promise = (async () => {
-    const module =
-      language === 'en'
-        ? await import('virtual:search-index/en')
-        : await import('virtual:search-index/ru');
-    try {
-      return JSON.parse(module.default) as SearchEntry[];
-    } catch {
-      return [];
-    }
+    const [module, fallback] = await Promise.all([
+      indexes[language](),
+      language === 'ru' || language === 'en' ? [] : loadSearchEntries('en'),
+    ]);
+    const entries = JSON.parse(module.default) as SearchEntry[];
+    if (fallback.length === 0) return entries;
+    const nativeSlugs = new Set(entries.map((entry) => entry.slug));
+    return entries.concat(fallback.filter((entry) => !nativeSlugs.has(entry.slug)));
   })();
 
   searchEntriesCache.set(language, promise);

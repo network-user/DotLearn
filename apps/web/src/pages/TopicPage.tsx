@@ -54,7 +54,6 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { Surface } from '@/components/ui/Surface';
 import { THEORY_HIGHLIGHTS_ENABLED } from '@/lib/feature-flags';
 import { useForcedContentLanguage } from '@/lib/forced-language';
-import { getCurrentLanguage } from '@/lib/i18n';
 import { nextTargetDifficulty, reorderByTargetDifficulty } from '@/lib/learner-model';
 import { computeMastery, countReadConcepts, useReadConceptsByTopic } from '@/lib/mastery';
 import { db, recordPlace, saveConceptNote, setBookmark, setConceptRead } from '@/lib/progress-db';
@@ -517,9 +516,9 @@ export const TopicPage = () => {
   return (
     <div className="space-y-6">
       <Seo
-        lang={forcedLanguage ?? 'ru'}
-        title={forcedLanguage === 'en' ? (manifest.titleEn ?? manifest.title) : manifest.title}
-        description={manifest.descriptions?.[forcedLanguage ?? 'ru']}
+        lang={usedLang}
+        title={topicTitle(manifest, usedLang)}
+        description={manifest.descriptions?.[usedLang]}
         canonicalPath={forcedLanguage === 'en' ? `/en/topics/${slug}` : `/topics/${slug}`}
         alternates={
           topicHasEn(slug) ? { ru: `/topics/${slug}`, en: `/en/topics/${slug}` } : undefined
@@ -623,6 +622,7 @@ export const TopicPage = () => {
           {activeConcept && activeManifestConcept ? (
             <ConceptTransition conceptId={activeConcept.conceptId}>
               <ConceptPanel
+                key={usedLang}
                 slug={slug}
                 concept={activeManifestConcept}
                 index={activeIndex}
@@ -657,13 +657,17 @@ export const TopicPage = () => {
               onResize={setTocWidth}
             />
             <div className="min-w-0 flex-1">
-              <TocSidebar conceptId={activeConcept?.conceptId} ratio={conceptRatio} />
+              <TocSidebar
+                key={usedLang}
+                conceptId={activeConcept?.conceptId}
+                ratio={conceptRatio}
+              />
             </div>
           </div>
         )}
       </div>
       {!focusMode && manifest.sources && manifest.sources.length > 0 && (
-        <SourcesBlock sources={manifest.sources} />
+        <SourcesBlock sources={manifest.sources} language={usedLang} />
       )}
     </div>
   );
@@ -680,7 +684,7 @@ const PREREQ_MASTERY_THRESHOLD = 0.6;
 const PrerequisitesBanner = ({ prerequisites }: { prerequisites: string[] }) => {
   const { t } = useTranslation('topic');
   const forcedLanguage = useForcedContentLanguage();
-  const language = getCurrentLanguage();
+  const language = useContentLanguage();
   const prereqKey = prerequisites.join('|');
   const progressRecords = useLiveQuery(
     () =>
@@ -767,7 +771,13 @@ const PrerequisitesBanner = ({ prerequisites }: { prerequisites: string[] }) => 
   );
 };
 
-const SourcesBlock = ({ sources }: { sources: TopicSourceRef[] }) => {
+const SourcesBlock = ({
+  sources,
+  language,
+}: {
+  sources: TopicSourceRef[];
+  language: TopicLanguage;
+}) => {
   const { t } = useTranslation('topic');
   return (
     <section className="border-t-2 border-fg/80 pt-5">
@@ -785,7 +795,7 @@ const SourcesBlock = ({ sources }: { sources: TopicSourceRef[] }) => {
               className="inline-flex items-start gap-1.5 text-[14px] text-accent underline decoration-accent/40 underline-offset-2 transition-colors hover:decoration-accent"
             >
               <ExternalLink size={13} className="mt-1 shrink-0" aria-hidden />
-              <span>{source.title}</span>
+              <span>{source.titles?.[language] ?? source.title}</span>
             </a>
           </li>
         ))}
@@ -889,11 +899,21 @@ const TopicHeader = ({
       <div className="flex flex-wrap items-start justify-between gap-6">
         <div className="space-y-4 min-w-0">
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 eyebrow">
-            <span className="text-accent">{manifest.runtime}</span>
+            {manifest.runtime !== 'none' && (
+              <>
+                <span className="text-accent">{manifest.runtime}</span>
+                <span aria-hidden>·</span>
+              </>
+            )}
+            <span>{t(`home:filters.${manifest.difficulty}`)}</span>
             <span aria-hidden>·</span>
-            <span>{manifest.difficulty}</span>
-            <span aria-hidden>·</span>
-            <span>~{manifest.estimatedHours}h</span>
+            <span>
+              {new Intl.NumberFormat(language, {
+                style: 'unit',
+                unit: 'minute',
+                unitDisplay: 'short',
+              }).format(Math.round(manifest.estimatedHours * 60))}
+            </span>
             {streak > 0 && (
               <>
                 <span aria-hidden>·</span>
@@ -909,7 +929,9 @@ const TopicHeader = ({
           </h1>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 eyebrow text-fg-subtle">
             {manifest.tags.map((tag) => (
-              <span key={tag}>{tag}</span>
+              <span key={tag}>
+                {tag === 'systems' || tag === 'practice' ? t('tagLabels.' + tag) : tag}
+              </span>
             ))}
           </div>
         </div>
@@ -1277,16 +1299,21 @@ const ConceptPanel = ({
   const overview = useMemo(
     () =>
       index === 0
-        ? theories.find((entry) => /(^|\/)00-overview\.(ru|en)\.mdx$/.test(entry.filename))
+        ? theories.find((entry) => /(^|\/)00-overview\.[^.]+\.mdx$/.test(entry.filename))
         : undefined,
     [theories, index],
   );
   const bodyTheories = overview ? theories.filter((entry) => entry !== overview) : theories;
   return (
-    <article className="space-y-8">
+    <article
+      data-toc-root
+      lang={language}
+      dir={language === 'ar' ? 'rtl' : 'ltr'}
+      className="space-y-8"
+    >
       {overview?.resolved && <TopicOverview Component={overview.resolved.Component} />}
       <header>
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 eyebrow">
             <span className="text-accent">{t('chapter', { n: index + 1 })}</span>
             <span aria-hidden>·</span>
@@ -1312,7 +1339,7 @@ const ConceptPanel = ({
 
       {notesOpen && <NotesEditor key={concept.id} slug={slug} conceptId={concept.id} />}
 
-      <div data-toc-root className="theory-root max-w-prose">
+      <div className="theory-root max-w-prose">
         {bodyTheories.map(({ filename, resolved }, sectionIndex) => (
           <section key={filename} className={cx(sectionIndex > 0 && 'cv-auto-theory')}>
             {resolved ? (

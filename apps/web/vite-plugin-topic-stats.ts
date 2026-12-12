@@ -7,7 +7,7 @@ import { parse as parseYaml } from 'yaml';
 const VIRTUAL_ID = 'virtual:topic-stats';
 const RESOLVED_ID = `\0${VIRTUAL_ID}`;
 
-const LANGUAGE_SUFFIX = /\.(en|ru)\.yaml$/;
+const LANGUAGE_SUFFIX = /\.([a-z]{2}(?:-Hans)?)\.yaml$/;
 
 type TopicStats = Record<string, Record<string, number>>;
 

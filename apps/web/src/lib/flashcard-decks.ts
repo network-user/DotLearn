@@ -1,5 +1,4 @@
 import { FlashcardDeck, type Flashcard } from '@dotlearn/contracts';
-import { parse } from 'yaml';
 
 export interface DeckCard extends Flashcard {
   conceptId: string;
@@ -17,7 +16,7 @@ const deckModules = import.meta.glob<string>('../../../../topics/*/flashcards/*.
   import: 'default',
 });
 
-const LANG_SUFFIX = /\.(en|ru)\.yaml$/;
+const LANG_SUFFIX = /\.([a-z]{2}(?:-Hans)?)\.yaml$/;
 const TOPIC_PATH = /\/topics\/([^/]+)\/flashcards\/([^/]+)$/;
 
 const registry = ((): Map<string, DeckFile[]> => {
@@ -44,6 +43,7 @@ export const topicHasDecks = (slug: string): boolean => registry.has(slug);
 const pickLanguage = (files: DeckFile[], requested: string): string => {
   const languages = new Set(files.map((entry) => entry.language));
   if (languages.has(requested)) return requested;
+  if (languages.has('en')) return 'en';
   if (languages.has('ru')) return 'ru';
   return files[0]?.language ?? 'ru';
 };
@@ -51,6 +51,7 @@ const pickLanguage = (files: DeckFile[], requested: string): string => {
 const parsedCardsCache = new Map<string, Promise<DeckCard[]>>();
 
 const parseTopicCards = async (language: string, files: DeckFile[]): Promise<DeckCard[]> => {
+  const { parse } = await import('yaml');
   const chosen = files
     .filter((entry) => entry.language === language)
     .sort((a, b) => a.file.localeCompare(b.file));

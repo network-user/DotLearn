@@ -21,8 +21,25 @@ export const CATALOG_CATEGORY_ORDER: readonly CatalogCategoryId[] =
 const SLUG_TO_CATEGORY: Readonly<Record<string, CatalogCategoryId>> =
   catalogCategoriesData.slugToCategory as Readonly<Record<string, CatalogCategoryId>>;
 
+const CATEGORY_PREFIXES: ReadonlyArray<readonly [string, CatalogCategoryId]> = [
+  ['rust-', 'foundations'],
+  ['ts-', 'frontend'],
+  ['browser-', 'frontend'],
+  ['go-', 'web-api'],
+  ['python-', 'python-core'],
+  ['sql-', 'databases'],
+  ['ops-', 'tools'],
+  ['quality-', 'tools'],
+  ['a11y-', 'frontend'],
+  ['defense-', 'architecture'],
+  ['ai-', 'ml-ai'],
+  ['onec-', 'onec'],
+];
+
 export const categoryOfSlug = (slug: string): CatalogCategoryId =>
-  SLUG_TO_CATEGORY[slug] ?? FALLBACK_CATEGORY;
+  SLUG_TO_CATEGORY[slug] ??
+  CATEGORY_PREFIXES.find(([prefix]) => slug.startsWith(prefix))?.[1] ??
+  FALLBACK_CATEGORY;
 
 export const categoryLabelKey = (id: CatalogCategoryId): string => `categories.${id}`;
 

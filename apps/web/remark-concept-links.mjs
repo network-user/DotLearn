@@ -20,11 +20,12 @@ const slugFromPath = (filePath) => {
 
 const languageFromPath = (filePath) => {
   if (!filePath) return 'ru';
-  return /\.en\.mdx$/.test(filePath) ? 'en' : 'ru';
+  return /\.([a-z]{2}(?:-Hans)?)\.mdx$/.exec(filePath)?.[1] ?? 'ru';
 };
 
-const conceptTitlesOf = (slug) => {
-  if (manifestCache.has(slug)) return manifestCache.get(slug);
+const conceptTitlesOf = (slug, language) => {
+  const key = slug + ':' + language;
+  if (manifestCache.has(key)) return manifestCache.get(key);
   let titles = new Map();
   try {
     const raw = readFileSync(join(topicsRoot, slug, 'manifest.json'), 'utf8');
@@ -33,13 +34,16 @@ const conceptTitlesOf = (slug) => {
       titles = new Map(
         manifest.concepts
           .filter((c) => typeof c?.id === 'string' && typeof c?.title === 'string')
-          .map((c) => [c.id, c.title]),
+          .map((c) => [
+            c.id,
+            language === 'ru' ? c.title : (c.titles?.[language] ?? c.titleEn ?? c.title),
+          ]),
       );
     }
   } catch {
     titles = new Map();
   }
-  manifestCache.set(slug, titles);
+  manifestCache.set(key, titles);
   return titles;
 };
 
@@ -90,7 +94,7 @@ const splitTextByWikilinks = (value, slug, titles) => {
 
 const buildTermMatchers = (language) =>
   GLOSSARY_TERM_MATCHERS.flatMap((entry) =>
-    entry.match[language].map((phrase) => ({
+    (entry.match[language] ?? []).map((phrase) => ({
       id: entry.id,
       phrase,
       pattern: new RegExp(`(?<![\\p{L}\\p{N}_])(${escapeRegExp(phrase)})(?![\\p{L}\\p{N}_])`, 'iu'),
@@ -155,8 +159,8 @@ export const remarkConceptLinks = () => (tree, file) => {
   const filePath = file?.path ?? file?.history?.[0];
   const slug = slugFromPath(filePath);
   if (!slug) return;
-  const titles = conceptTitlesOf(slug);
   const language = languageFromPath(filePath);
+  const titles = conceptTitlesOf(slug, language);
   const termMatchers = buildTermMatchers(language);
   const manuallyTagged = collectExistingTermIds(tree);
   const usedTermIds = new Set(manuallyTagged);

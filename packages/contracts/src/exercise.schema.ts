@@ -374,7 +374,32 @@ const OnecQueryAssertion = z
   })
   .strict();
 
+const OnecFloorAssertion = z
+  .object({
+    kind: z.literal('stock-floor'),
+    qty: z.number().int().min(0).max(1_000_000),
+  })
+  .strict();
+
+const OnecCheckAssertion = z
+  .object({
+    kind: z.literal('posting-check'),
+    doc: OnecDocKind,
+    result: z.enum(['ok', 'stock-floor', 'negative-stock']),
+    impact: z
+      .object({
+        product: z.string().min(1),
+        warehouse: z.string().min(1),
+        after: z.number().finite(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+
 export const OnecStepExpect = z.discriminatedUnion('kind', [
+  OnecFloorAssertion,
+  OnecCheckAssertion,
   OnecSectionAssertion,
   OnecListAssertion,
   OnecFormAssertion,
@@ -389,6 +414,7 @@ export const OnecStepExpect = z.discriminatedUnion('kind', [
 export type OnecStepExpect = z.infer<typeof OnecStepExpect>;
 
 export const OnecGoal = z.discriminatedUnion('kind', [
+  OnecFloorAssertion,
   OnecCatalogAssertion,
   OnecPostedAssertion,
   OnecBalanceAssertion,
@@ -411,6 +437,17 @@ export const OnecStep = z
 export type OnecStep = z.infer<typeof OnecStep>;
 
 export const OnecCommand = z.discriminatedUnion('op', [
+  z
+    .object({ op: z.literal('set-stock-floor'), qty: z.number().int().min(0).max(1_000_000) })
+    .strict(),
+  z
+    .object({
+      op: z.literal('set-line-qty'),
+      index: z.number().int().nonnegative(),
+      qty: z.number().finite().positive(),
+    })
+    .strict(),
+  z.object({ op: z.literal('check-posting') }).strict(),
   z.object({ op: z.literal('open-section'), section: OnecSection }).strict(),
   z.object({ op: z.literal('open-list'), object: OnecList }).strict(),
   z

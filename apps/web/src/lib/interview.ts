@@ -1,4 +1,12 @@
 import { lazy, type ComponentType } from 'react';
+import * as jsxRuntime from 'react/jsx-runtime';
+import { useMDXComponents } from '@mdx-js/react';
+import {
+  interviewAsset,
+  interviewAssetKey,
+  loadInterviewCatalog,
+  type InterviewCatalog,
+} from './interview-assets';
 
 import {
   ExerciseFile,
@@ -203,45 +211,54 @@ interface MdxModule {
   default: ComponentType<Record<string, unknown>>;
 }
 
-const mdxImporters = import.meta.glob<MdxModule>('../../../../interview/*/*.mdx');
-
-const MDX_PREFIX = '../../../../interview/';
-
-const importerByPath = new Map<string, () => Promise<MdxModule>>();
-for (const [rawPath, importer] of Object.entries(mdxImporters)) {
-  const key = rawPath.startsWith(MDX_PREFIX) ? rawPath.slice(MDX_PREFIX.length) : rawPath;
-  importerByPath.set(key, importer);
-}
-
+type ContentFactory = (
+  runtime: typeof jsxRuntime & { useMDXComponents: typeof useMDXComponents },
+) => Promise<MdxModule>;
 const componentCache = new Map<string, ComponentType<Record<string, unknown>>>();
-
-export const getInterviewComponent = (
-  path: string,
-): ComponentType<Record<string, unknown>> | undefined => {
-  const importer = importerByPath.get(path);
-  if (!importer) {
-    return undefined;
-  }
-  let Component = componentCache.get(path);
-  if (!Component) {
-    Component = lazy(importer);
-    componentCache.set(path, Component);
-  }
-  return Component;
-};
-
-export const localizedInterviewTitle = (question: InterviewQuestionMeta, locale: string): string =>
-  locale === 'en' && question.titleEn ? question.titleEn : question.title;
 
 export const getInterviewComponentForLocale = (
   question: InterviewQuestionMeta,
   locale: string,
-): ComponentType<Record<string, unknown>> | undefined => {
-  if (locale === 'en') {
-    const enComponent = getInterviewComponent(question.path.replace(/\.ru\.mdx$/, '.en.mdx'));
-    if (enComponent) return enComponent;
+): ComponentType<Record<string, unknown>> => {
+  const key = locale + ':' + question.id;
+  let Component = componentCache.get(key);
+  if (!Component) {
+    Component = lazy(async () => {
+      const file = await interviewAssetKey(question.id, locale, 'article');
+      if (!file) throw new Error('Missing interview question ' + question.id);
+      const factory = await interviewAsset<ContentFactory>(file);
+      return factory({ ...jsxRuntime, useMDXComponents });
+    });
+    componentCache.set(key, Component);
   }
-  return getInterviewComponent(question.path);
+  return Component;
+};
+
+export const localizedInterviewTitle = (
+  question: InterviewQuestionMeta,
+  locale: string,
+  catalog?: InterviewCatalog,
+): string =>
+  catalog?.[question.id]?.title ??
+  (locale !== 'ru' && question.titleEn ? question.titleEn : question.title);
+
+export const localizedInterviewTitleOf = async (id: number, locale: string) => {
+  const question = getInterviewQuestion(id);
+  if (!question) return undefined;
+  return localizedInterviewTitle(question, locale, await loadInterviewCatalog(locale));
+};
+
+export const localizedInterviewMeta = (
+  question: InterviewQuestionMeta,
+  catalog?: InterviewCatalog,
+): InterviewQuestionMeta => {
+  const entry = catalog?.[question.id];
+  if (!entry?.title) return question;
+  return {
+    ...question,
+    categoryLabel: entry.category ?? question.categoryLabel,
+    stageLabel: entry.stage ?? question.stageLabel,
+  };
 };
 
 const exerciseIndexModules = import.meta.glob<{ default: unknown }>(
@@ -260,44 +277,36 @@ export const getInterviewExercisesIndex = (): InterviewExerciseMeta[] => {
   return interviewExercisesCache;
 };
 
-const exerciseFileImporters = import.meta.glob<{ default: unknown }>(
-  '../../../../interview/*/*.exercises.json',
-);
-
-const exerciseImporterByPath = new Map<string, () => Promise<{ default: unknown }>>();
-for (const [rawPath, importer] of Object.entries(exerciseFileImporters)) {
-  const key = rawPath.startsWith(MDX_PREFIX) ? rawPath.slice(MDX_PREFIX.length) : rawPath;
-  exerciseImporterByPath.set(key, importer);
-}
-
 const exerciseFileCache = new Map<string, Promise<Exercise[]>>();
 
-const loadExerciseFile = (exercisesPath: string): Promise<Exercise[]> => {
-  const cached = exerciseFileCache.get(exercisesPath);
+const loadExerciseFile = async (qid: number, locale: string): Promise<Exercise[]> => {
+  const file = await interviewAssetKey(qid, locale, 'exercises');
+  if (!file) return [];
+  const cached = exerciseFileCache.get(file);
   if (cached) return cached;
-  const importer = exerciseImporterByPath.get(exercisesPath);
-  if (!importer) {
-    return Promise.resolve([]);
-  }
-  const pending = importer()
-    .then((mod) => ExerciseFile.parse(mod.default).exercises)
-    .catch(() => [] as Exercise[]);
-  exerciseFileCache.set(exercisesPath, pending);
+  const pending = interviewAsset<unknown>(file)
+    .then((data) => ExerciseFile.parse(data).exercises)
+    .catch(() => {
+      exerciseFileCache.delete(file);
+      return [];
+    });
+  exerciseFileCache.set(file, pending);
   return pending;
 };
 
-const exercisesPathOfQuestion = (questionPath: string): string =>
-  questionPath.replace(/\.ru\.mdx$/, '.exercises.json');
-
-export const loadQuestionExercises = (question: InterviewQuestionMeta): Promise<Exercise[]> =>
+export const loadQuestionExercises = (
+  question: InterviewQuestionMeta,
+  locale = 'ru',
+): Promise<Exercise[]> =>
   question.exerciseCount > 0
-    ? loadExerciseFile(exercisesPathOfQuestion(question.path))
+    ? loadExerciseFile(question.id, locale).catch(() => [])
     : Promise.resolve([]);
 
 export const loadExerciseById = async (
   meta: InterviewExerciseMeta,
+  locale = 'ru',
 ): Promise<Exercise | undefined> => {
-  const list = await loadExerciseFile(meta.path);
+  const list = await loadExerciseFile(meta.qid, locale).catch(() => []);
   return list.find((exercise) => exercise.id === meta.exerciseId);
 };
 

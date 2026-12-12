@@ -3,11 +3,33 @@ import { z } from 'zod';
 export const SLUG_PATTERN = /^[a-z][a-z0-9-]*[a-z0-9]$/;
 export const SEMVER_PATTERN = /^\d+\.\d+\.\d+$/;
 export const TAG_PATTERN = /^[a-z][a-z0-9-]*$/;
-export const THEORY_FILE_PATTERN = /^theory\/\d{2}-[a-z0-9-]+\.(en|ru)\.mdx$/;
-export const EXERCISE_FILE_PATTERN = /^exercises\/\d{2}-[a-z0-9-]+\.(en|ru)\.yaml$/;
-
-export const TopicLanguage = z.enum(['en', 'ru']);
+export const TopicLanguage = z.enum([
+  'ru',
+  'en',
+  'es',
+  'pt',
+  'fr',
+  'de',
+  'ar',
+  'hi',
+  'zh-Hans',
+  'ja',
+  'ko',
+  'tr',
+]);
 export type TopicLanguage = z.infer<typeof TopicLanguage>;
+const languagePattern = TopicLanguage.options.join('|');
+export const THEORY_FILE_PATTERN = new RegExp(
+  '^theory/\\d{2}-[a-z0-9-]+\\.(' + languagePattern + ')\\.mdx$',
+);
+export const EXERCISE_FILE_PATTERN = new RegExp(
+  '^exercises/\\d{2}-[a-z0-9-]+\\.(' + languagePattern + ')\\.yaml$',
+);
+const fileSuffix = new RegExp('\\.(' + languagePattern + ')\\.(?:mdx|yaml)$');
+const LocalTitles = z.record(
+  TopicLanguage.exclude(['ru', 'en']),
+  z.string().trim().min(1).max(100),
+);
 
 export const TopicDifficulty = z.enum(['beginner', 'intermediate', 'advanced']);
 export type TopicDifficulty = z.infer<typeof TopicDifficulty>;
@@ -35,6 +57,7 @@ export const TopicConcept = z.object({
   id: z.string().regex(SLUG_PATTERN),
   title: z.string().min(3),
   titleEn: z.string().min(3).max(100).optional(),
+  titles: LocalTitles.optional(),
   estimatedMinutes: z.number().int().min(5).max(240),
   theoryFiles: z.array(z.string().regex(THEORY_FILE_PATTERN)).min(1),
   exerciseFiles: z.array(z.string().regex(EXERCISE_FILE_PATTERN)).min(1),
@@ -45,14 +68,13 @@ export const isHttpUrl = (value: string): boolean => /^https?:\/\//i.test(value)
 
 export const TopicSourceRef = z.object({
   title: z.string().min(1),
+  titles: z.record(TopicLanguage, z.string().trim().min(1)).optional(),
   url: z.string().url().refine(isHttpUrl, { message: 'url must use the http(s) scheme' }),
 });
 export type TopicSourceRef = z.infer<typeof TopicSourceRef>;
 
 const fileLanguage = (filename: string): TopicLanguage | undefined => {
-  if (filename.endsWith('.en.mdx') || filename.endsWith('.en.yaml')) return 'en';
-  if (filename.endsWith('.ru.mdx') || filename.endsWith('.ru.yaml')) return 'ru';
-  return undefined;
+  return fileSuffix.exec(filename)?.[1] as TopicLanguage | undefined;
 };
 
 export const TopicManifestObject = z
@@ -60,13 +82,8 @@ export const TopicManifestObject = z
     slug: z.string().regex(SLUG_PATTERN).min(3).max(60),
     title: z.string().min(3).max(80),
     titleEn: z.string().min(3).max(80).optional(),
-    descriptions: z
-      .object({
-        ru: z.string().min(50).max(200).optional(),
-        en: z.string().min(50).max(200).optional(),
-      })
-      .strict()
-      .optional(),
+    titles: LocalTitles.optional(),
+    descriptions: z.record(TopicLanguage, z.string().trim().min(1).max(200)).optional(),
     version: z.string().regex(SEMVER_PATTERN),
     availableLanguages: z.array(TopicLanguage).min(1),
     primaryLanguage: TopicLanguage,
@@ -119,6 +136,34 @@ export const TopicManifest = TopicManifestObject.superRefine((manifest, ctx) => 
         path: ['descriptions', lang],
         message: `descriptions has key "${lang}" that is not listed in availableLanguages`,
       });
+    }
+  }
+  for (const lang of manifest.availableLanguages) {
+    if (lang === 'ru' || lang === 'en') {
+      if (descriptions[lang] && descriptions[lang].length < 50) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['descriptions', lang],
+          message: 'description should be at least 50 characters',
+        });
+      }
+      continue;
+    }
+    if (!manifest.titles?.[lang] || !descriptions[lang]) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['titles', lang],
+        message: 'missing localized title or description',
+      });
+    }
+    for (const [index, concept] of manifest.concepts.entries()) {
+      if (!concept.titles?.[lang]) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['concepts', index, 'titles', lang],
+          message: 'missing localized concept title',
+        });
+      }
     }
   }
   if (!descriptions[manifest.primaryLanguage]) {

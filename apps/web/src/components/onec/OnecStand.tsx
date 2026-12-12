@@ -12,6 +12,10 @@ import {
   applyOnecCommand,
   draftReceipt,
   onecBalances,
+  onecMovements,
+  type OnecState,
+  type PostingCheck,
+  type StockMovement,
   OnecCommandError,
   replayOnec,
 } from '@dotlearn/lesson-engine';
@@ -26,6 +30,7 @@ import {
   useStandTier,
 } from '@/components/onec/stand-layout';
 import { cx } from '@/components/ui/cx';
+import { DocLines, PostingPreview, RegisterRows, StockRule } from './PostingDesk';
 
 interface OnecStandProps {
   seed: OnecSeed;
@@ -58,12 +63,12 @@ type Spot =
   | 'query'
   | 'metadata';
 
-const SECTIONS: { id: OnecSection; label: string; spot: Spot; icon: IconName }[] = [
+const SECTIONS: { id: OnecSection; label: string; spot: Spot; icon: IconName; split?: number }[] = [
   { id: 'home', label: 'Главное', spot: 'section-home', icon: 'home' },
-  { id: 'catalogs', label: 'Справочники', spot: 'section-catalogs', icon: 'book' },
-  { id: 'documents', label: 'Документы', spot: 'section-documents', icon: 'doc' },
+  { id: 'catalogs', label: 'Справочники', spot: 'section-catalogs', icon: 'book', split: 7 },
+  { id: 'documents', label: 'Документы', spot: 'section-documents', icon: 'doc', split: 4 },
   { id: 'reports', label: 'Отчёты', spot: 'section-reports', icon: 'chart' },
-  { id: 'config', label: 'Конфигурация', spot: 'section-config', icon: 'tree' },
+  { id: 'config', label: 'Конфигурация', spot: 'section-config', icon: 'tree', split: 7 },
 ];
 
 const CATALOGS: { id: OnecCatalog; label: string; spot: Spot }[] = [
@@ -83,7 +88,7 @@ const LIST_TITLE: Record<OnecList, string> = {
 
 type IconName = 'home' | 'book' | 'doc' | 'chart' | 'tree';
 
-const fieldClass = onecFieldClass;
+const fieldClass = `${onecFieldClass} focus-visible:ring-2 focus-visible:ring-teal-700`;
 const cmdClass = onecCmdClass;
 const cmdPrimary = onecCmdPrimary;
 
@@ -94,7 +99,7 @@ const functionNavClass =
   'flex w-full min-w-0 shrink-0 gap-1 overflow-x-auto border-b border-[#e4d48a] bg-[#fff3b0] p-1 group-data-[tier=medium]/stand:w-40 group-data-[tier=medium]/stand:flex-col group-data-[tier=medium]/stand:overflow-x-hidden group-data-[tier=medium]/stand:overflow-y-auto group-data-[tier=medium]/stand:border-b-0 group-data-[tier=medium]/stand:border-r group-data-[tier=wide]/stand:w-56 group-data-[tier=wide]/stand:flex-col group-data-[tier=wide]/stand:overflow-x-hidden group-data-[tier=wide]/stand:overflow-y-auto group-data-[tier=wide]/stand:border-b-0 group-data-[tier=wide]/stand:border-r';
 
 const sectionButtonClass =
-  'flex min-h-11 min-w-[4.5rem] shrink-0 items-center gap-2 rounded-sm px-2 py-1 text-left group-data-[tier=medium]/stand:w-full group-data-[tier=medium]/stand:min-w-0 group-data-[tier=medium]/stand:flex-col group-data-[tier=medium]/stand:gap-0.5 group-data-[tier=medium]/stand:px-1 group-data-[tier=medium]/stand:text-center group-data-[tier=wide]/stand:min-h-8 group-data-[tier=wide]/stand:w-full group-data-[tier=wide]/stand:min-w-0 group-data-[tier=wide]/stand:flex-row group-data-[tier=wide]/stand:px-2 group-data-[tier=wide]/stand:text-left';
+  'flex min-h-11 min-w-0 flex-col items-center gap-0.5 rounded-sm py-1 text-center group-data-[tier=compact]/stand:min-w-11 group-data-[tier=compact]/stand:flex-auto group-data-[tier=wide]/stand:gap-2 group-data-[tier=medium]/stand:w-full group-data-[tier=medium]/stand:min-w-0 group-data-[tier=medium]/stand:flex-col group-data-[tier=medium]/stand:gap-0.5 group-data-[tier=medium]/stand:px-1 group-data-[tier=medium]/stand:text-center group-data-[tier=wide]/stand:min-h-8 group-data-[tier=wide]/stand:w-full group-data-[tier=wide]/stand:min-w-0 group-data-[tier=wide]/stand:flex-row group-data-[tier=wide]/stand:px-2 group-data-[tier=wide]/stand:text-left';
 
 const formatDate = (iso: string): string => {
   const [year, month, day] = iso.split('-');
@@ -226,9 +231,37 @@ const Glyph = ({ name }: { name: IconName }) => {
   );
 };
 
-export const OnecStand = ({ seed, commands, onChange, focus, locked = false }: OnecStandProps) => {
+export const OnecStand = (props: OnecStandProps) => {
+  const { seed, commands } = props;
+  const session = useMemo(() => {
+    try {
+      return { state: replayOnec(seed, commands) };
+    } catch (error) {
+      // A saved pre-checkpoint session may contain an unpost that is now forbidden.
+      // Avoid silently discarding later commands or overwriting local storage on load.
+      if (!(error instanceof OnecCommandError)) throw error;
+      return { error: error.message };
+    }
+  }, [seed, commands]);
+  if (!session.state)
+    return (
+      <p role="alert" className="p-3">
+        Не удалось повторить сохранённые действия. {session.error} История не изменена. Чтобы начать
+        заново, используйте сброс стенда.
+      </p>
+    );
+  return <OnecSession {...props} state={session.state} />;
+};
+
+const OnecSession = ({
+  seed,
+  commands,
+  onChange,
+  focus,
+  locked = false,
+  state,
+}: OnecStandProps & { state: OnecState }) => {
   const { ref: frameRef, tier } = useStandTier();
-  const state = useMemo(() => replayOnec(seed, commands), [seed, commands]);
   const [banner, setBanner] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [catalogName, setCatalogName] = useState('');
@@ -266,6 +299,7 @@ export const OnecStand = ({ seed, commands, onChange, focus, locked = false }: O
   const receipt = draftReceipt(state);
   const draft = state.ui.draft;
   const balances = onecBalances(state);
+  const movements = onecMovements(state);
   const spot = resolveSpot(focus, state.ui.section, state.ui.list, draft?.kind ?? null, creating);
   const lit = (id: Spot): string =>
     spot === id ? 'outline outline-2 outline-offset-2 outline-[#c65c12]' : '';
@@ -288,11 +322,12 @@ export const OnecStand = ({ seed, commands, onChange, focus, locked = false }: O
           : null;
 
   return (
-    <div ref={frameRef} data-tier={tier} className={standShellClass}>
+    <div ref={frameRef} data-tier={tier} data-onec-surface="shell" className={standShellClass}>
       <div className={standBodyClass}>
         <nav
           className={cx(sectionNavClass, lit('sections'))}
           aria-label="Панель разделов"
+          data-onec-surface="sections"
           {...attr('sections')}
         >
           <div className="hidden items-center gap-2 px-2 py-2 group-data-[tier=wide]/stand:flex">
@@ -310,6 +345,8 @@ export const OnecStand = ({ seed, commands, onChange, focus, locked = false }: O
             return (
               <button
                 key={section.id}
+                aria-label={section.label}
+                aria-current={active ? 'page' : undefined}
                 type="button"
                 onClick={() => send({ op: 'open-section', section: section.id })}
                 className={cx(
@@ -323,7 +360,15 @@ export const OnecStand = ({ seed, commands, onChange, focus, locked = false }: O
                   <Glyph name={section.icon} />
                 </span>
                 <span className="w-full break-words text-[11px] leading-tight group-data-[tier=wide]/stand:w-auto group-data-[tier=wide]/stand:text-[13px]">
-                  {section.label}
+                  {section.split ? (
+                    <>
+                      {section.label.slice(0, section.split)}
+                      <wbr />
+                      {section.label.slice(section.split)}
+                    </>
+                  ) : (
+                    section.label
+                  )}
                 </span>
               </button>
             );
@@ -337,6 +382,7 @@ export const OnecStand = ({ seed, commands, onChange, focus, locked = false }: O
           <aside
             className={cx(functionNavClass, lit('function-panel'))}
             aria-label="Панель функций"
+            data-onec-surface="functions"
             {...attr('function-panel')}
           >
             <p className="hidden px-2 py-2 text-[12px] font-semibold text-[#6a5420] group-data-[tier=medium]/stand:block group-data-[tier=wide]/stand:block">
@@ -407,11 +453,13 @@ export const OnecStand = ({ seed, commands, onChange, focus, locked = false }: O
               )}
             >
               <Glyph name="home" />
-              Начальная страница
+              <span className={tabTitle ? 'group-data-[tier=compact]/stand:sr-only' : undefined}>
+                Начальная страница
+              </span>
             </button>
             {tabTitle ? (
-              <span className="inline-flex min-h-11 shrink-0 items-center border border-b-white border-[#d0d0d0] bg-white group-data-[tier=wide]/stand:min-h-8">
-                <span className="whitespace-nowrap px-3">{tabTitle}</span>
+              <span className="inline-flex min-h-11 min-w-0 items-center border border-b-white border-[#d0d0d0] bg-white group-data-[tier=wide]/stand:min-h-8">
+                <span className="truncate px-3">{tabTitle}</span>
                 <button
                   type="button"
                   aria-label="Закрыть"
@@ -448,7 +496,10 @@ export const OnecStand = ({ seed, commands, onChange, focus, locked = false }: O
             </p>
           ) : null}
 
-          <div className="min-h-0 min-w-0 flex-1 overflow-auto bg-white">
+          <div
+            data-onec-surface="workspace"
+            className="min-h-0 min-w-0 flex-1 overflow-auto bg-white"
+          >
             {state.ui.section === 'home' && !draft ? <HomePane onOpen={openList} /> : null}
 
             {state.ui.list &&
@@ -513,6 +564,7 @@ export const OnecStand = ({ seed, commands, onChange, focus, locked = false }: O
 
             {state.ui.list === 'receipts' && !draft ? (
               <DocList
+                compact={tier !== 'wide'}
                 title="Поступление товаров"
                 rows={state.receipts}
                 litCreate={lit('create')}
@@ -524,6 +576,7 @@ export const OnecStand = ({ seed, commands, onChange, focus, locked = false }: O
 
             {state.ui.list === 'sales' && !draft ? (
               <DocList
+                compact={tier !== 'wide'}
                 title="Реализация товаров"
                 rows={state.sales}
                 litCreate={lit('create')}
@@ -537,7 +590,28 @@ export const OnecStand = ({ seed, commands, onChange, focus, locked = false }: O
               <ReceiptForm
                 title={draft.kind === 'sale' ? 'Реализация товаров' : 'Поступление товаров'}
                 draft={draft}
+                key={draft.kind + draft.number}
+                check={state.postingCheck}
+                minimum={state.stockFloor}
+                movements={movements.filter((row) => row.recorderId === receipt?.id)}
+                onCheck={() => send({ op: 'check-posting' })}
+                onQty={(index, qty) => send({ op: 'set-line-qty', index, qty })}
+                onReport={() => openList('balances')}
                 posted={receipt?.posted ?? false}
+                changed={
+                  !!receipt &&
+                  (receipt.counterpartyName !== draft.counterpartyName ||
+                    receipt.warehouseName !== draft.warehouseName ||
+                    receipt.lines.length !== draft.lines.length ||
+                    draft.lines.some((line, i) => {
+                      const old = receipt.lines[i];
+                      return (
+                        line.qty !== old?.qty ||
+                        line.price !== old.price ||
+                        line.productName !== old.productName
+                      );
+                    }))
+                }
                 marked={receipt?.deletionMark ?? false}
                 counterparties={state.counterparties}
                 warehouses={state.warehouses}
@@ -546,7 +620,6 @@ export const OnecStand = ({ seed, commands, onChange, focus, locked = false }: O
                 lineQty={lineQty}
                 linePrice={linePrice}
                 showMoves={showMoves}
-                warehouseName={draft.warehouseName}
                 formLit={lit('doc-form')}
                 formAttr={attr('doc-form')}
                 fieldsLit={lit('fields')}
@@ -611,10 +684,26 @@ export const OnecStand = ({ seed, commands, onChange, focus, locked = false }: O
 
             {state.ui.list === 'balances' && !draft ? (
               <div className="space-y-0">
-                <BalancePane rows={balances} />
+                <BalancePane rows={balances} compact={tier !== 'wide'} />
+                <details className="border-t border-[#e4e4e4]">
+                  <summary className="cursor-pointer px-3 py-3 font-semibold text-[#214d47]">
+                    Журнал движений ({movements.length})
+                  </summary>
+                  <RegisterRows
+                    moves={movements}
+                    onOpen={(row) =>
+                      send(
+                        row.kind === 'sale'
+                          ? { op: 'open-sale', id: row.recorderId }
+                          : { op: 'open-receipt', id: row.recorderId },
+                      )
+                    }
+                  />
+                </details>
                 <QueryPane
+                  compact={tier !== 'wide'}
                   text={queryText}
-                  rows={state.lastQuery?.rows}
+                  rows={state.lastQuery?.text === queryText ? state.lastQuery.rows : undefined}
                   lit={lit('query')}
                   attrs={attr('query')}
                   onText={setQueryText}
@@ -625,10 +714,19 @@ export const OnecStand = ({ seed, commands, onChange, focus, locked = false }: O
 
             {state.ui.section === 'config' && !draft ? (
               <div>
-                <ConfigPane lit={lit('metadata')} attrs={attr('metadata')} />
+                <div className={lit('metadata')} {...attr('metadata')}>
+                  <StockRule
+                    key={state.stockFloor}
+                    minimum={state.stockFloor}
+                    onApply={(qty) => send({ op: 'set-stock-floor', qty })}
+                    onSales={() => openList('sales')}
+                  />
+                  <ConfigPane />
+                </div>
                 <QueryPane
+                  compact={tier !== 'wide'}
                   text={queryText}
-                  rows={state.lastQuery?.rows}
+                  rows={state.lastQuery?.text === queryText ? state.lastQuery.rows : undefined}
                   lit={lit('query')}
                   attrs={attr('query')}
                   onText={setQueryText}
@@ -671,7 +769,7 @@ const FunctionItem = ({
     type="button"
     onClick={onClick}
     className={cx(
-      'min-h-11 shrink-0 whitespace-nowrap rounded-sm px-3 text-left text-[16px] group-data-[tier=medium]/stand:w-full group-data-[tier=medium]/stand:whitespace-normal group-data-[tier=wide]/stand:min-h-8 group-data-[tier=wide]/stand:w-full group-data-[tier=wide]/stand:whitespace-normal group-data-[tier=wide]/stand:text-[13px]',
+      'min-h-11 min-w-0 break-words rounded-sm px-3 text-left text-[16px] group-data-[tier=compact]/stand:flex-1 group-data-[tier=compact]/stand:px-1 group-data-[tier=compact]/stand:text-center group-data-[tier=compact]/stand:text-[13px] group-data-[tier=medium]/stand:w-full group-data-[tier=medium]/stand:whitespace-normal group-data-[tier=wide]/stand:min-h-8 group-data-[tier=wide]/stand:w-full group-data-[tier=wide]/stand:whitespace-normal group-data-[tier=wide]/stand:text-[13px]',
       active ? 'bg-white font-semibold' : 'hover:bg-[#fff8d6]',
       className,
     )}
@@ -882,6 +980,7 @@ const CatalogForm = ({
 
 const DocList = ({
   title,
+  compact,
   rows,
   litCreate,
   createAttr,
@@ -889,6 +988,7 @@ const DocList = ({
   onOpen,
 }: {
   title: string;
+  compact: boolean;
   rows: {
     id: string;
     number: string;
@@ -914,52 +1014,81 @@ const DocList = ({
         Создать
       </button>
     </div>
-    <div className="min-w-0 overflow-x-auto">
-      <table className={standTableClass}>
-        <thead className="bg-[#f4f4f4] text-[#555]">
-          <tr>
-            <th className="border border-[#e4e4e4] px-2 py-1.5 font-medium">Номер</th>
-            <th className="border border-[#e4e4e4] px-2 py-1.5 font-medium">Дата</th>
-            <th className="border border-[#e4e4e4] px-2 py-1.5 font-medium">Контрагент</th>
-            <th className="border border-[#e4e4e4] px-2 py-1.5 font-medium">Состояние</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.length === 0 ? (
+    {compact && rows.length ? (
+      <ul className="divide-y divide-[#cddbd6]">
+        {rows.map((row) => (
+          <li
+            key={row.id}
+            className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-3 p-3"
+          >
+            <button
+              type="button"
+              className={cx(
+                'min-h-11 rounded-lg border border-[#bccec9] bg-[#eff8f5] px-2 font-medium tabular-nums text-[#125950] underline-offset-2 hover:underline',
+                row.deletionMark && 'line-through',
+              )}
+              onClick={() => onOpen(row.id)}
+            >
+              {row.number}
+            </button>
+            <div className="min-w-0">
+              <p className="break-words font-medium">{row.counterpartyName}</p>
+              <p className="text-[13px] text-[#425451]">
+                {formatDate(row.date)} · {row.posted ? 'Проведён' : 'Записан'}
+                {row.deletionMark ? ', помечен' : ''}
+              </p>
+            </div>
+          </li>
+        ))}
+      </ul>
+    ) : (
+      <div className="min-w-0 overflow-x-auto">
+        <table className={standTableClass}>
+          <thead className="bg-[#f4f4f4] text-[#555]">
             <tr>
-              <td className="px-2 py-3 text-[#777]" colSpan={4}>
-                Документов нет
-              </td>
+              <th className="border border-[#e4e4e4] px-2 py-1.5 font-medium">Номер</th>
+              <th className="border border-[#e4e4e4] px-2 py-1.5 font-medium">Дата</th>
+              <th className="border border-[#e4e4e4] px-2 py-1.5 font-medium">Контрагент</th>
+              <th className="border border-[#e4e4e4] px-2 py-1.5 font-medium">Состояние</th>
             </tr>
-          ) : (
-            rows.map((row) => (
-              <tr key={row.id} className="hover:bg-[#fff6cc]">
-                <td className="border border-[#eee] px-2 py-1.5">
-                  <button
-                    type="button"
-                    className={cx(
-                      'min-h-11 text-left text-[#1a4f8b] underline-offset-2 hover:underline group-data-[tier=wide]/stand:min-h-8',
-                      row.deletionMark && 'line-through',
-                    )}
-                    onClick={() => onOpen(row.id)}
-                  >
-                    {row.number}
-                  </button>
-                </td>
-                <td className="border border-[#eee] px-2 py-1.5 tabular-nums">
-                  {formatDate(row.date)}
-                </td>
-                <td className="border border-[#eee] px-2 py-1.5">{row.counterpartyName}</td>
-                <td className="border border-[#eee] px-2 py-1.5">
-                  {row.posted ? 'Проведен' : 'Записан'}
-                  {row.deletionMark ? ', помечен' : ''}
+          </thead>
+          <tbody>
+            {rows.length === 0 ? (
+              <tr>
+                <td className="px-2 py-3 text-[#777]" colSpan={4}>
+                  Документов нет
                 </td>
               </tr>
-            ))
-          )}
-        </tbody>
-      </table>
-    </div>
+            ) : (
+              rows.map((row) => (
+                <tr key={row.id} className="hover:bg-[#fff6cc]">
+                  <td className="border border-[#eee] px-2 py-1.5">
+                    <button
+                      type="button"
+                      className={cx(
+                        'min-h-11 text-left text-[#1a4f8b] underline-offset-2 hover:underline group-data-[tier=wide]/stand:min-h-8',
+                        row.deletionMark && 'line-through',
+                      )}
+                      onClick={() => onOpen(row.id)}
+                    >
+                      {row.number}
+                    </button>
+                  </td>
+                  <td className="border border-[#eee] px-2 py-1.5 tabular-nums">
+                    {formatDate(row.date)}
+                  </td>
+                  <td className="border border-[#eee] px-2 py-1.5">{row.counterpartyName}</td>
+                  <td className="border border-[#eee] px-2 py-1.5">
+                    {row.posted ? 'Проведен' : 'Записан'}
+                    {row.deletionMark ? ', помечен' : ''}
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+    )}
     <p className="mt-auto border-t border-[#eee] px-3 py-1.5 text-[12px] text-[#666]">
       Всего: {rows.length}
     </p>
@@ -979,6 +1108,7 @@ const ReceiptForm = ({
   title,
   draft,
   posted,
+  changed,
   marked,
   counterparties,
   warehouses,
@@ -987,7 +1117,12 @@ const ReceiptForm = ({
   lineQty,
   linePrice,
   showMoves,
-  warehouseName,
+  movements,
+  check,
+  minimum,
+  onCheck,
+  onQty,
+  onReport,
   formLit,
   formAttr,
   fieldsLit,
@@ -1018,6 +1153,7 @@ const ReceiptForm = ({
     lines: { productName: string; qty: number; price: number }[];
   };
   posted: boolean;
+  changed: boolean;
   marked: boolean;
   counterparties: { id: string; name: string }[];
   warehouses: { id: string; name: string }[];
@@ -1026,7 +1162,12 @@ const ReceiptForm = ({
   lineQty: string;
   linePrice: string;
   showMoves: boolean;
-  warehouseName: string;
+  movements: StockMovement[];
+  check: PostingCheck | null;
+  minimum: number;
+  onCheck: () => void;
+  onQty: (index: number, qty: number) => boolean;
+  onReport: () => void;
   formLit: string;
   formAttr: { 'data-onec-focus'?: string };
   fieldsLit: string;
@@ -1048,17 +1189,25 @@ const ReceiptForm = ({
   onClose: () => void;
   onToggleMoves: () => void;
 }) => {
+  const [isEditing, setIsEditing] = useState(false);
   const qtyTotal = draft.lines.reduce((sum, line) => sum + line.qty, 0);
   const sumTotal = draft.lines.reduce((sum, line) => sum + line.qty * line.price, 0);
   return (
     <div className={cx('flex min-h-full min-w-0 flex-col', formLit)} {...formAttr}>
       <FormTitle
         title={`${title} ${draft.number} от ${formatDate(draft.date)}${marked ? ' (пометка удаления)' : ''}`}
-        extra={posted ? 'Проведен' : 'Не проведен'}
+        extra={changed ? 'Правки не записаны' : posted ? 'Проведён' : 'Не проведён'}
       />
-      <div className="flex flex-wrap gap-1 border-b border-[#e4e4e4] bg-[#f7f7f7] px-2 py-1">
+      <fieldset
+        disabled={isEditing}
+        data-onec-surface="tools"
+        className="flex min-w-0 flex-wrap gap-1 border-b border-[#e4e4e4] bg-[#f7f7f7] px-2 py-1 disabled:opacity-60 group-data-[tier=compact]/stand:[&>button]:flex-grow group-data-[tier=compact]/stand:[&>button]:justify-center group-data-[tier=compact]/stand:[&>button]:px-2 group-data-[tier=compact]/stand:[&>button]:text-[13px]"
+      >
         <button type="button" onClick={onPost} className={cx(cmdPrimary, postLit)} {...postAttr}>
-          Провести
+          {posted ? 'Перепровести' : 'Провести'}
+        </button>
+        <button type="button" onClick={onCheck} className={cmdClass}>
+          Проверить проведение
         </button>
         <button type="button" onClick={onSave} className={cmdClass}>
           Записать
@@ -1066,8 +1215,16 @@ const ReceiptForm = ({
         <button type="button" onClick={onUnpost} className={cmdClass}>
           Отмена проведения
         </button>
-        <button type="button" onClick={onToggleMoves} className={cmdClass}>
+        <button
+          type="button"
+          onClick={onToggleMoves}
+          aria-expanded={showMoves}
+          className={cmdClass}
+        >
           Движения
+        </button>
+        <button type="button" onClick={onReport} className={cmdClass}>
+          К остаткам
         </button>
         <button type="button" onClick={onMark} className={cx(cmdClass, markLit)} {...markAttr}>
           {marked ? 'Снять пометку' : 'Пометить на удаление'}
@@ -1075,7 +1232,19 @@ const ReceiptForm = ({
         <button type="button" onClick={onClose} className={cmdClass}>
           Закрыть
         </button>
-      </div>
+      </fieldset>
+      {isEditing ? (
+        <p role="status" className="px-3 py-2 text-[#7b351c]">
+          Примените количество или отмените правку строки.
+        </p>
+      ) : null}
+      {minimum > 0 ? (
+        <p className="px-3 py-2 text-[13px] text-[#214d47]">
+          Правило реализации · минимум {formatQty(minimum)} ед. после продажи каждого товара
+        </p>
+      ) : null}
+      {check ? <PostingPreview check={check} /> : null}
+      {showMoves ? <RegisterRows moves={movements} /> : null}
       <div
         className={cx('grid gap-2 p-3 group-data-[tier=wide]/stand:grid-cols-2', fieldsLit)}
         {...fieldsAttr}
@@ -1122,46 +1291,12 @@ const ReceiptForm = ({
         <p className="border-b border-[#eee] px-3 py-1.5 text-[13px] font-semibold text-[#c65c12]">
           Товары ({draft.lines.length})
         </p>
-        <div className="min-w-0 overflow-x-auto">
-          <table className={standTableClass}>
-            <thead className="bg-[#f4f4f4] text-[#555]">
-              <tr>
-                <th className="border border-[#e4e4e4] px-2 py-1.5 font-medium">Номенклатура</th>
-                <th className="border border-[#e4e4e4] px-2 py-1.5 font-medium">Количество</th>
-                <th className="border border-[#e4e4e4] px-2 py-1.5 font-medium">Цена</th>
-                <th className="border border-[#e4e4e4] px-2 py-1.5 font-medium">Сумма</th>
-                <th className="border border-[#e4e4e4] px-2 py-1.5 font-medium">
-                  <span className="sr-only">Удалить</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {draft.lines.map((line, index) => (
-                <tr key={`${line.productName}-${index}`}>
-                  <td className="border border-[#eee] px-2 py-1.5">{line.productName}</td>
-                  <td className="border border-[#eee] px-2 py-1.5 tabular-nums">
-                    {formatQty(line.qty)}
-                  </td>
-                  <td className="border border-[#eee] px-2 py-1.5 tabular-nums">
-                    {formatQty(line.price)}
-                  </td>
-                  <td className="border border-[#eee] px-2 py-1.5 tabular-nums">
-                    {formatQty(line.qty * line.price)}
-                  </td>
-                  <td className="border border-[#eee] px-2 py-1.5">
-                    <button
-                      type="button"
-                      className="min-h-11 text-[#8a341c] group-data-[tier=wide]/stand:min-h-8"
-                      onClick={() => onRemoveLine(index)}
-                    >
-                      Удалить
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DocLines
+          lines={draft.lines}
+          onEditing={setIsEditing}
+          onChange={onQty}
+          onRemove={onRemoveLine}
+        />
         <form
           className="grid gap-2 border-t border-[#eee] p-3 group-data-[tier=medium]/stand:grid-cols-2 group-data-[tier=wide]/stand:grid-cols-[minmax(0,1.4fr)_minmax(4.5rem,0.7fr)_minmax(4.5rem,0.7fr)_auto] group-data-[tier=wide]/stand:items-end"
           onSubmit={(event) => {
@@ -1213,41 +1348,6 @@ const ReceiptForm = ({
           Количество: {formatQty(qtyTotal)} · Сумма: {formatQty(sumTotal)}
         </p>
       </div>
-      {showMoves ? (
-        <div className="min-w-0 border-t border-[#e4e4e4]">
-          <p className="border-b border-[#eee] px-3 py-1.5 text-[13px] font-semibold">
-            Движения: товары на складах
-          </p>
-          {posted ? (
-            <div className="min-w-0 overflow-x-auto">
-              <table className={standTableClass}>
-                <thead className="bg-[#f4f4f4] text-[#555]">
-                  <tr>
-                    <th className="px-2 py-1.5 font-medium">Вид</th>
-                    <th className="px-2 py-1.5 font-medium">Номенклатура</th>
-                    <th className="px-2 py-1.5 font-medium">Склад</th>
-                    <th className="px-2 py-1.5 font-medium">Количество</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {draft.lines.map((line, index) => (
-                    <tr key={`move-${index}`} className="border-t border-[#eee]">
-                      <td className="px-2 py-1.5">
-                        {title.startsWith('Реализация') ? 'Расход' : 'Приход'}
-                      </td>
-                      <td className="px-2 py-1.5">{line.productName}</td>
-                      <td className="px-2 py-1.5">{warehouseName}</td>
-                      <td className="px-2 py-1.5 tabular-nums">{formatQty(line.qty)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <p className="px-3 py-3 text-[#666]">Движений нет: документ не проведён.</p>
-          )}
-        </div>
-      ) : null}
     </div>
   );
 };
@@ -1261,62 +1361,90 @@ const Field = ({
   children: ReactNode;
   className?: string;
 }) => (
-  <div
-    className={cx(
-      'grid min-w-0 items-center gap-1 group-data-[tier=wide]/stand:grid-cols-[7.5rem_minmax(0,1fr)]',
-      className,
-    )}
-  >
+  <div className={cx('grid min-w-0 items-center gap-1', className)}>
     <span className="text-[#555]">{label}</span>
     {children}
   </div>
 );
 
+const CompactRows = ({ rows }: { rows: Record<string, string | number | boolean>[] }) => (
+  <ul className="divide-y divide-[#cddbd6] rounded-lg border border-[#d6ded9] bg-[#f7faf9] text-[#213d39]">
+    {rows.map((row, index) => (
+      <li key={index} className="min-w-0 p-3">
+        <dl className="grid gap-1">
+          {Object.entries(row).map(([field, value]) => (
+            <div className="flex flex-wrap justify-between gap-x-3 gap-y-1" key={field}>
+              <dt className="text-[13px] text-[#405456]">{field}</dt>
+              <dd className="min-w-0 break-words text-[14px] font-medium tabular-nums">
+                {typeof value === 'boolean' ? (value ? 'Да' : 'Нет') : String(value)}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </li>
+    ))}
+  </ul>
+);
+
 const BalancePane = ({
   rows,
+  compact,
 }: {
+  compact: boolean;
   rows: { productName: string; warehouseName: string; qty: number; sum: number }[];
 }) => (
   <div>
     <FormTitle title="Остатки товаров" />
-    <div className="min-w-0 overflow-x-auto">
-      <table className={standTableClass}>
-        <thead className="bg-[#f4f4f4] text-[#555]">
-          <tr>
-            <th className="border border-[#e4e4e4] px-2 py-1.5 font-medium">Номенклатура</th>
-            <th className="border border-[#e4e4e4] px-2 py-1.5 font-medium">Склад</th>
-            <th className="border border-[#e4e4e4] px-2 py-1.5 font-medium">Количество</th>
-            <th className="border border-[#e4e4e4] px-2 py-1.5 font-medium">Сумма</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.length === 0 ? (
+    {compact && rows.length > 0 ? (
+      <CompactRows
+        rows={rows.map((row) => ({
+          Номенклатура: row.productName,
+          Склад: row.warehouseName,
+          Количество: formatQty(row.qty),
+          Сумма: formatQty(row.sum),
+        }))}
+      />
+    ) : (
+      <div className="min-w-0 overflow-x-auto">
+        <table className={standTableClass}>
+          <thead className="bg-[#f4f4f4] text-[#555]">
             <tr>
-              <td className="px-2 py-3 text-[#777]" colSpan={4}>
-                Остатков нет. Проведите документ поступления.
-              </td>
+              <th className="border border-[#e4e4e4] px-2 py-1.5 font-medium">Номенклатура</th>
+              <th className="border border-[#e4e4e4] px-2 py-1.5 font-medium">Склад</th>
+              <th className="border border-[#e4e4e4] px-2 py-1.5 font-medium">Количество</th>
+              <th className="border border-[#e4e4e4] px-2 py-1.5 font-medium">Сумма</th>
             </tr>
-          ) : (
-            rows.map((row) => (
-              <tr key={`${row.productName}-${row.warehouseName}`} className="hover:bg-[#fff6cc]">
-                <td className="border border-[#eee] px-2 py-1.5">{row.productName}</td>
-                <td className="border border-[#eee] px-2 py-1.5">{row.warehouseName}</td>
-                <td className="border border-[#eee] px-2 py-1.5 tabular-nums">
-                  {formatQty(row.qty)}
-                </td>
-                <td className="border border-[#eee] px-2 py-1.5 tabular-nums">
-                  {formatQty(row.sum)}
+          </thead>
+          <tbody>
+            {rows.length === 0 ? (
+              <tr>
+                <td className="px-2 py-3 text-[#777]" colSpan={4}>
+                  Остатков нет. Проведите документ поступления.
                 </td>
               </tr>
-            ))
-          )}
-        </tbody>
-      </table>
-    </div>
+            ) : (
+              rows.map((row) => (
+                <tr key={`${row.productName}-${row.warehouseName}`} className="hover:bg-[#fff6cc]">
+                  <td className="border border-[#eee] px-2 py-1.5">{row.productName}</td>
+                  <td className="border border-[#eee] px-2 py-1.5">{row.warehouseName}</td>
+                  <td className="border border-[#eee] px-2 py-1.5 tabular-nums">
+                    {formatQty(row.qty)}
+                  </td>
+                  <td className="border border-[#eee] px-2 py-1.5 tabular-nums">
+                    {formatQty(row.sum)}
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+    )}
   </div>
 );
 
 const QueryPane = ({
+  compact,
   text,
   rows,
   lit,
@@ -1324,6 +1452,7 @@ const QueryPane = ({
   onText,
   onRun,
 }: {
+  compact: boolean;
   text: string;
   rows: Record<string, string | number | boolean>[] | undefined;
   lit: string;
@@ -1334,7 +1463,8 @@ const QueryPane = ({
   const columns = rows && rows.length > 0 ? Object.keys(rows[0] ?? {}) : [];
   return (
     <form
-      className={cx('min-w-0 border-t border-[#e4e4e4] p-3', lit)}
+      data-onec-surface="query"
+      className={cx('min-w-0 bg-white border-t border-[#e4e4e4] p-3', lit)}
       {...attrs}
       onSubmit={(event) => {
         event.preventDefault();
@@ -1343,10 +1473,33 @@ const QueryPane = ({
     >
       <p className="text-[13px] font-semibold text-[#c65c12]">Консоль запроса</p>
       <p className="mt-1 text-[#666]">
-        ВЫБРАТЬ поля ИЗ Остатки, Поступления или Реализации. Одно условие: ГДЕ Поле =
-        &quot;текст&quot;, число или Да/Нет.
+        Учебный диалект. ВЫБРАТЬ поля ИЗ Остатки, Движения, Поступления или Реализации. Одно условие
+        ГДЕ Поле = &quot;текст&quot;, число или Да/Нет.
       </p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <button
+          type="button"
+          className={cmdClass}
+          onClick={() => onText('ВЫБРАТЬ Регистратор, Вид, Количество ИЗ Движения')}
+        >
+          Шаблон движений
+        </button>
+        <button
+          type="button"
+          className={cmdClass}
+          onClick={() => onText('ВЫБРАТЬ Номенклатура, Склад, Количество ИЗ Остатки')}
+        >
+          Шаблон остатков
+        </button>
+      </div>
       <textarea
+        maxLength={500}
+        onKeyDown={(event) => {
+          if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+            event.preventDefault();
+            onRun();
+          }
+        }}
         aria-label="Текст запроса"
         value={text}
         onChange={(event) => onText(event.target.value)}
@@ -1355,8 +1508,16 @@ const QueryPane = ({
       />
       <button type="submit" className={cx(cmdPrimary, 'mt-2')}>
         Выполнить
-      </button>
+      </button>{' '}
+      <span className="ml-1 text-[12px] text-[#526365]">Ctrl + Enter</span>
       {rows ? (
+        <p className="my-2 text-[13px] text-[#405456]" role="status">
+          Строк в результате · {rows.length}
+        </p>
+      ) : null}
+      {rows && compact && rows.length > 0 ? (
+        <CompactRows rows={rows} />
+      ) : rows ? (
         <div className="mt-2 min-w-0 overflow-x-auto">
           <table className={standTableClass}>
             <thead className="bg-[#f4f4f4] text-[#555]">
@@ -1392,9 +1553,9 @@ const QueryPane = ({
   );
 };
 
-const ConfigPane = ({ lit, attrs }: { lit: string; attrs: { 'data-onec-focus'?: string } }) => (
-  <div className={cx('p-3', lit)} {...attrs}>
-    <FormTitle title="Конфигурация «Учёт товаров»" extra="только чтение" />
+const ConfigPane = () => (
+  <div className="p-3">
+    <FormTitle title="Структура учёта товаров" extra="учебная модель" />
     <ul className="mt-2 space-y-1 pl-1 text-[#333]">
       <li className="font-semibold text-[#c65c12]">Справочники</li>
       <li className="pl-4">Контрагенты</li>
@@ -1403,7 +1564,8 @@ const ConfigPane = ({ lit, attrs }: { lit: string; attrs: { 'data-onec-focus'?: 
       <li className="pt-2 font-semibold text-[#c65c12]">Документы</li>
       <li className="pl-4">Поступление товаров пишет приход в регистр «Товары на складах».</li>
       <li className="pl-4">
-        Реализация товаров пишет расход и не проводится, если остаток уйдёт ниже нуля.
+        Реализация пишет расход. Отрицательный остаток запрещён, даже если отменяется прежний
+        приход.
       </li>
       <li className="pt-2 font-semibold text-[#c65c12]">Регистры накопления</li>
       <li className="pl-4">

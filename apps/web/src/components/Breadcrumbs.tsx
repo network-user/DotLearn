@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 
+import { getInterfaceLanguage } from '@/lib/i18n';
 import { Link, useRouterState } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 
-import { topicTitleOf } from '@/lib/topics';
+import { topicTitleOf, useContentLanguage } from '@/lib/topics';
 
 interface Crumb {
   label: string;
@@ -38,12 +39,14 @@ const interviewQuestionId = (segments: string[]): number | undefined => {
 };
 
 export const Breadcrumbs = () => {
+  const language = useContentLanguage();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const { t } = useTranslation('nav');
   const [interviewTitle, setInterviewTitle] = useState<{ id: number; title: string } | null>(null);
 
   const segments = useMemo(() => pathname.split('/').filter(Boolean), [pathname]);
   const questionId = interviewQuestionId(segments);
+  const interviewLocale = segments[0] === 'en' ? 'en' : getInterfaceLanguage();
 
   // The interview index is ~450KB; it is loaded lazily here (only on an interview
   // question route) so it never reaches the entry chunk through the root layout.
@@ -53,16 +56,20 @@ export const Breadcrumbs = () => {
       return;
     }
     let active = true;
-    void import('@/lib/interview').then((module) => {
-      const title = module.interviewTitleOf(questionId);
-      if (active && title) {
-        setInterviewTitle({ id: questionId, title });
-      }
-    });
+    void import('@/lib/interview')
+      .then(async (module) => {
+        const title = await module.localizedInterviewTitleOf(questionId, interviewLocale);
+        if (active && title) {
+          setInterviewTitle({ id: questionId, title });
+        }
+      })
+      .catch(() => {
+        if (active) setInterviewTitle(null);
+      });
     return () => {
       active = false;
     };
-  }, [questionId]);
+  }, [questionId, interviewLocale]);
 
   if (pathname === '/' || pathname === '') {
     return null;
@@ -74,7 +81,7 @@ export const Breadcrumbs = () => {
   for (const segment of segments) {
     accumulated += `/${segment}`;
     const navKey = KNOWN_SEGMENT_KEYS[segment];
-    const topicTitle = previousSegment === 'topics' ? topicTitleOf(segment) : undefined;
+    const topicTitle = previousSegment === 'topics' ? topicTitleOf(segment, language) : undefined;
     const interviewLabel =
       previousSegment === 'interview' && /^\d+$/.test(segment)
         ? interviewTitle?.id === Number(segment)

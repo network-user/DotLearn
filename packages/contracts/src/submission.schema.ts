@@ -14,14 +14,16 @@ export type SubmissionStatus = z.infer<typeof SubmissionStatus>;
 export const SubmissionSource = z.enum(['in-app', 'github-pr']);
 export type SubmissionSource = z.infer<typeof SubmissionSource>;
 
+const SubmissionLanguage = TopicLanguage.extract(['en', 'ru']);
+
 const CreateSubmissionShape = z
   .object({
     title: z.string().min(5).max(80),
     outline: z.string().min(20).max(2000),
     suggestedRuntime: TopicRuntime,
     suggestedDifficulty: TopicDifficulty,
-    suggestedLanguages: z.array(TopicLanguage).min(1),
-    suggestedPrimaryLanguage: TopicLanguage,
+    suggestedLanguages: z.array(SubmissionLanguage).min(1),
+    suggestedPrimaryLanguage: SubmissionLanguage,
     estimatedHours: z.number().min(0.25).max(200),
     tags: z.array(z.string().regex(TAG_PATTERN)).min(1).max(8),
     sources: z

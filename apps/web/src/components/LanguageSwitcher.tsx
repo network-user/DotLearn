@@ -1,111 +1,121 @@
-import { useNavigate, useRouterState } from '@tanstack/react-router';
-import { useTranslation } from 'react-i18next';
+import { useId, useState } from 'react';
 
-import { SUPPORTED_LANGUAGES, getCurrentLanguage } from '@/lib/i18n';
+import { useNavigate, useRouterState } from '@tanstack/react-router';
+import { Check, Languages } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { toast } from 'sonner';
+
+import {
+  LANGUAGE_NAMES,
+  SUPPORTED_LANGUAGES,
+  getInterfaceLanguage,
+  normalizeLocale,
+} from '@/lib/i18n';
 import { applyLanguageSelection, routeLanguageFromPathname } from '@/lib/localized-routes';
 import { topicHasEn } from '@/lib/topics';
+
+import { NavigationPanel } from './NavigationPanel';
 
 interface LanguageSwitcherProps {
   variant?: 'compact' | 'full';
 }
 
-type Lang = (typeof SUPPORTED_LANGUAGES)[number];
-
-const TOPIC_PATH_PATTERN = /^\/(?:en\/)?topics\/([^/]+)$/;
+const TOPIC_PATH_PATTERN = /^\/(?:en\/)?topics\/([^/]+)\/?$/;
 
 export const LanguageSwitcher = ({ variant = 'compact' }: LanguageSwitcherProps) => {
-  const { t, i18n } = useTranslation('common');
-  const current = getCurrentLanguage();
+  const { t } = useTranslation('common');
+  const id = useId();
+  const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
-  const search = useRouterState({ select: (state) => state.location.search });
+  const { pathname, search, hash } = useRouterState({ select: (state) => state.location });
+  const current = routeLanguageFromPathname(pathname) === 'en' ? 'en' : getInterfaceLanguage();
+  const topic = TOPIC_PATH_PATTERN.exec(pathname)?.[1];
+  const englishContent = !topic || topicHasEn(topic);
+  const compact = variant === 'compact';
 
-  const topicMatch = TOPIC_PATH_PATTERN.exec(pathname);
-  const topicSlug = topicMatch?.[1];
-  const routeLanguage = routeLanguageFromPathname(pathname);
-
-  const disabledLang: Lang | undefined = topicSlug && !topicHasEn(topicSlug) ? 'en' : undefined;
-
-  const handleChange = (lang: Lang): void => {
-    if (lang === disabledLang) return;
-    void applyLanguageSelection(lang, { pathname, search, navigate });
+  const handleChange = async (value: string): Promise<void> => {
+    const lang = normalizeLocale(value);
+    if (!lang || busy) return;
+    setBusy(true);
+    try {
+      await applyLanguageSelection(lang, { pathname, search, hash, navigate, englishContent });
+      if (topic && !englishContent && lang === 'en') toast.info(t('noEnglishHint', { lng: lang }));
+      if (compact && !topic && lang !== 'en' && lang !== 'ru') {
+        toast.info(t('settings:language.description', { lng: lang }));
+      }
+    } catch {
+      toast.error(t('languageLoadFailed'));
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const isActive = (lang: Lang): boolean =>
-    routeLanguage ? lang === routeLanguage : lang === i18n.resolvedLanguage || lang === current;
-
-  if (variant === 'compact') {
+  if (compact) {
     return (
-      <div
-        className="inline-flex items-center rounded-md border border-border-base bg-surface p-0.5 text-xs font-medium"
-        role="group"
-        aria-label={t('languageLabel')}
+      <NavigationPanel
+        title={t('languageLabel')}
+        trigger={
+          <button
+            type="button"
+            data-nav-trigger="language"
+            aria-label={t('languageLabel') + ' · ' + LANGUAGE_NAMES[current]}
+            title={LANGUAGE_NAMES[current]}
+            aria-busy={busy}
+            className="dl-action inline-flex gap-1 text-xs font-semibold min-[440px]:px-2.5"
+            data-glass="nav"
+          >
+            <Languages aria-hidden size={16} className="hidden min-[440px]:block" />
+            <span aria-hidden dir="ltr">
+              {current.slice(0, 2).toUpperCase()}
+            </span>
+          </button>
+        }
       >
-        {SUPPORTED_LANGUAGES.map((lang) => {
-          const active = isActive(lang);
-          const disabled = lang === disabledLang;
-          return (
+        {(close) =>
+          SUPPORTED_LANGUAGES.map((lang) => (
             <button
               key={lang}
               type="button"
-              onClick={() => handleChange(lang)}
-              aria-pressed={active}
-              disabled={disabled}
-              title={disabled ? t('noEnglishHint') : undefined}
-              className={
-                'inline-flex items-center justify-center min-h-[var(--tap)] min-w-[var(--tap)] sm:min-h-0 sm:min-w-0 px-2 py-1 rounded-sm uppercase tracking-wide transition ' +
-                (disabled
-                  ? 'cursor-not-allowed text-fg-subtle opacity-50'
-                  : active
-                    ? 'bg-accent text-surface dark:text-canvas'
-                    : 'text-fg-muted hover:text-fg hover:bg-surface-2')
-              }
+              data-nav-choice={lang}
+              aria-pressed={lang === current}
+              disabled={busy}
+              onClick={() => {
+                close();
+                if (lang !== current) void handleChange(lang);
+              }}
             >
-              {lang}
+              <span aria-hidden className="dl-nav-code" dir="ltr">
+                {lang.slice(0, 2).toUpperCase()}
+              </span>
+              <bdi lang={lang} dir="auto">
+                {LANGUAGE_NAMES[lang]}
+              </bdi>
+              {lang === current && <Check size={17} className="ms-auto" aria-hidden />}
             </button>
-          );
-        })}
-      </div>
+          ))
+        }
+      </NavigationPanel>
     );
   }
 
   return (
-    <div className="space-y-3">
-      <div role="radiogroup" aria-label={t('languageLabel')} className="flex flex-col gap-2">
-        {SUPPORTED_LANGUAGES.map((lang) => {
-          const active = isActive(lang);
-          const disabled = lang === disabledLang;
-          return (
-            <label
-              key={lang}
-              title={disabled ? t('noEnglishHint') : undefined}
-              className={
-                'flex items-center gap-3 rounded-lg border px-4 py-3 transition ' +
-                (disabled
-                  ? 'cursor-not-allowed border-border-base bg-surface opacity-50'
-                  : 'cursor-pointer ' +
-                    (active
-                      ? 'border-accent/60 bg-accent/10'
-                      : 'border-border-base bg-surface hover:border-border-strong'))
-              }
-            >
-              <input
-                type="radio"
-                name="dotlearn-language"
-                value={lang}
-                checked={active}
-                disabled={disabled}
-                onChange={() => handleChange(lang)}
-                className="accent-[rgb(var(--accent-1))]"
-              />
-              <span className="text-sm font-medium text-fg">{t(lang)}</span>
-              <span className="ml-auto text-[10px] uppercase tracking-wide text-fg-subtle">
-                {lang}
-              </span>
-            </label>
-          );
-        })}
-      </div>
-    </div>
+    <label htmlFor={id} className="block w-full">
+      <select
+        id={id}
+        aria-label={t('languageLabel')}
+        title={LANGUAGE_NAMES[current]}
+        value={current}
+        disabled={busy}
+        aria-busy={busy}
+        onChange={(event) => void handleChange(event.target.value)}
+        className="w-full rounded-lg border border-border-base bg-surface px-3 py-3 text-sm text-fg focus-visible:ring-2 focus-visible:ring-accent"
+      >
+        {SUPPORTED_LANGUAGES.map((lang) => (
+          <option key={lang} value={lang} lang={lang} dir="auto">
+            {LANGUAGE_NAMES[lang]}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 };

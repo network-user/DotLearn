@@ -9,12 +9,7 @@ declare module 'virtual:search-index' {
   }
 }
 
-declare module 'virtual:search-index/ru' {
-  const searchIndex: string;
-  export default searchIndex;
-}
-
-declare module 'virtual:search-index/en' {
+declare module 'virtual:search-index/*' {
   const searchIndex: string;
   export default searchIndex;
 }

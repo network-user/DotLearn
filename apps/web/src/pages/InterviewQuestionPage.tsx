@@ -14,7 +14,8 @@ import { cx } from '@/components/ui/cx';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Surface } from '@/components/ui/Surface';
 import { useForcedContentLanguage } from '@/lib/forced-language';
-import { getCurrentLanguage } from '@/lib/i18n';
+import { getInterfaceLanguage } from '@/lib/i18n';
+import { useInterviewCatalog } from '@/lib/interview-assets';
 import {
   directionOf,
   filterByDirection,
@@ -23,6 +24,7 @@ import {
   getInterviewQuestion,
   loadQuestionExercises,
   localizedInterviewTitle,
+  localizedInterviewMeta,
   relatedInterviewQuestions,
   relatedTopicsForQuestion,
 } from '@/lib/interview';
@@ -44,6 +46,8 @@ export const InterviewQuestionPage = () => {
   const forcedLanguage = useForcedContentLanguage();
   const listTo = forcedLanguage === 'en' ? '/en/interview' : '/interview';
   const questionTo = forcedLanguage === 'en' ? '/en/interview/$id' : '/interview/$id';
+  const locale = forcedLanguage ?? getInterfaceLanguage();
+  const catalog = useInterviewCatalog(locale);
   const numericId = Number(id);
   const question = Number.isFinite(numericId) ? getInterviewQuestion(numericId) : undefined;
   const studied = useInterviewStudied(question?.id ?? -1);
@@ -56,13 +60,13 @@ export const InterviewQuestionPage = () => {
       return;
     }
     setExercises(undefined);
-    void loadQuestionExercises(question).then((list) => {
+    void loadQuestionExercises(question, locale).then((list) => {
       if (!cancelled) setExercises(list);
     });
     return () => {
       cancelled = true;
     };
-  }, [question]);
+  }, [question, locale]);
 
   const exerciseKeys = useMemo(
     () => (exercises ?? []).map((exercise) => `${INTERVIEW_TOPIC_SLUG}:${exercise.id}`),
@@ -105,12 +109,11 @@ export const InterviewQuestionPage = () => {
     );
   }
 
-  const locale = forcedLanguage ?? getCurrentLanguage();
   const Component = getInterviewComponentForLocale(question, locale);
   const related = relatedInterviewQuestions(question);
   const studyLinks = relatedTopicsForQuestion(question)
     .map((entry) => {
-      const title = topicTitleOf(entry.slug);
+      const title = topicTitleOf(entry.slug, locale);
       return title ? { ...entry, title } : undefined;
     })
     .filter(
@@ -126,16 +129,23 @@ export const InterviewQuestionPage = () => {
   };
 
   const questionDirection = directionOf(question);
-  const questionTitle = localizedInterviewTitle(question, locale);
-  const seoDescription =
-    locale === 'en'
-      ? `Interview prep: ${questionTitle}. ${question.stageLabel}${question.categoryLabel ? ` · ${question.categoryLabel}` : ''}. Free answer on .learn.`
-      : `Подготовка к собеседованию: ${questionTitle}. ${question.stageLabel}${question.categoryLabel ? ` · ${question.categoryLabel}` : ''}. Разбор ответа на .learn.`;
+  const materialLanguage = catalog?.[question.id]?.article
+    ? locale
+    : locale !== 'ru' && question.titleEn
+      ? 'en'
+      : 'ru';
+  const questionTitle = localizedInterviewTitle(question, locale, catalog);
+  const { categoryLabel, stageLabel } = localizedInterviewMeta(question, catalog);
+  const seoDescription = catalog?.[question.id]?.title
+    ? questionTitle
+    : locale !== 'ru'
+      ? `Interview prep: ${questionTitle}. ${stageLabel}${categoryLabel ? ` · ${categoryLabel}` : ''}. Free answer on .learn.`
+      : `Подготовка к собеседованию: ${questionTitle}. ${stageLabel}${categoryLabel ? ` · ${categoryLabel}` : ''}. Разбор ответа на .learn.`;
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-8 [&_pre]:[direction:ltr] [&_code]:[direction:ltr] [&_code]:[unicode-bidi:isolate]">
       <Seo
-        lang={forcedLanguage ?? 'ru'}
+        lang={materialLanguage}
         title={questionTitle}
         description={seoDescription.slice(0, 200)}
         canonicalPath={
@@ -144,8 +154,8 @@ export const InterviewQuestionPage = () => {
         alternates={{ ru: `/interview/${question.id}`, en: `/en/interview/${question.id}` }}
         ogType="article"
       />
-      <div className="flex items-center justify-between gap-3">
-        <Link to="/interview">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Link to={listTo}>
           <Button variant="ghost" leadingIcon={<ArrowLeft size={14} />}>
             {t('backToList')}
           </Button>
@@ -172,13 +182,18 @@ export const InterviewQuestionPage = () => {
             {directionLabel(questionDirection, locale)}
           </Badge>
         )}
-        <Badge tone="neutral">{question.categoryLabel}</Badge>
+        <Badge tone="neutral">{categoryLabel}</Badge>
         <Badge tone={stageTone[question.stage]} variant="outline">
-          {question.stageLabel}
+          {stageLabel}
         </Badge>
       </div>
 
-      <article data-toc-root className="theory-root max-w-prose">
+      <article
+        data-toc-root
+        lang={materialLanguage}
+        dir={materialLanguage === 'ar' ? 'rtl' : 'ltr'}
+        className="theory-root max-w-prose"
+      >
         {Component ? (
           <Suspense fallback={<Skeleton rounded="lg" className="h-64" />}>
             <TheoryContent Component={Component} />
@@ -200,7 +215,7 @@ export const InterviewQuestionPage = () => {
           <div className="space-y-4">
             {exercises.map((exercise) => (
               <ExerciseRunner
-                key={exercise.id}
+                key={locale + ':' + exercise.id}
                 topicSlug={INTERVIEW_TOPIC_SLUG}
                 exercise={exercise}
               />
@@ -242,7 +257,7 @@ export const InterviewQuestionPage = () => {
       {related.length > 0 && (
         <section className="space-y-3 pt-6 border-t-2 border-fg/80">
           <h2 className="font-display text-xl text-fg tracking-tightish">
-            {t('related', { category: question.categoryLabel })}
+            {t('related', { category: categoryLabel })}
           </h2>
           <ul className="space-y-2">
             {related.map((item) => (
@@ -253,7 +268,7 @@ export const InterviewQuestionPage = () => {
                   className="group flex items-center justify-between gap-3 rounded-xl border border-border-base px-4 py-3 transition-colors hover:border-border-strong hover:bg-fg/[0.03]"
                 >
                   <span className="text-[14px] text-fg leading-snug group-hover:underline decoration-accent/50 underline-offset-2">
-                    {localizedInterviewTitle(item, locale)}
+                    {localizedInterviewTitle(item, locale, catalog)}
                   </span>
                   <ArrowRight
                     size={15}
@@ -272,7 +287,7 @@ export const InterviewQuestionPage = () => {
             <Link
               to={questionTo}
               params={{ id: String(previous.id) }}
-              className="group flex flex-1 max-w-none sm:max-w-[280px] items-center gap-3 min-h-[var(--tap-comfort)] px-2 py-2 text-left"
+              className="group flex flex-1 min-w-0 max-w-none sm:max-w-[280px] items-center gap-3 min-h-[var(--tap-comfort)] px-2 py-2 text-left"
             >
               <ArrowLeft
                 size={16}
@@ -281,7 +296,7 @@ export const InterviewQuestionPage = () => {
               <span className="min-w-0">
                 <span className="eyebrow text-[10px] block">{t('previous')}</span>
                 <span className="block text-[14px] font-serif text-fg truncate group-hover:underline decoration-accent/50 underline-offset-2">
-                  {localizedInterviewTitle(previous, locale)}
+                  {localizedInterviewTitle(previous, locale, catalog)}
                 </span>
               </span>
             </Link>
@@ -292,12 +307,12 @@ export const InterviewQuestionPage = () => {
             <Link
               to={questionTo}
               params={{ id: String(next.id) }}
-              className="group flex flex-1 max-w-none sm:max-w-[280px] items-center justify-end gap-3 min-h-[var(--tap-comfort)] px-2 py-2 text-right"
+              className="group flex flex-1 min-w-0 max-w-none sm:max-w-[280px] items-center justify-end gap-3 min-h-[var(--tap-comfort)] px-2 py-2 text-right"
             >
               <span className="min-w-0">
                 <span className="eyebrow text-[10px] block">{t('next')}</span>
                 <span className="block text-[14px] font-serif text-fg truncate group-hover:underline decoration-accent/50 underline-offset-2">
-                  {localizedInterviewTitle(next, locale)}
+                  {localizedInterviewTitle(next, locale, catalog)}
                 </span>
               </span>
               <ArrowRight size={16} className="shrink-0 text-accent" />

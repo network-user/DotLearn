@@ -7,41 +7,16 @@ import {
   type TopicLanguage,
   type TopicManifest,
 } from '@dotlearn/contracts';
-import {
-  createLazyTopicSource,
-  type ConceptBundle,
-  type TopicBundle,
-  type TopicSource,
-} from '@dotlearn/lesson-engine';
+import type { ConceptBundle, TopicBundle } from '@dotlearn/lesson-engine';
 
 import { listHiddenTopics } from './api-client';
 import { useForcedContentLanguage } from './forced-language';
-import i18n, { getCurrentLanguage } from './i18n';
+import i18n, { getInterfaceLanguage } from './i18n';
 import { getSettings, useSettings } from './settings';
 import manifestRecord from 'virtual:topic-manifests';
 
-const exerciseModules = import.meta.glob<string>('../../../../topics/*/exercises/*.yaml', {
-  query: '?raw',
-  import: 'default',
-});
-
-const RELATIVE_PREFIX = '../../../../';
-
-const normalize = (path: string): string =>
-  path.startsWith(RELATIVE_PREFIX) ? `/${path.slice(RELATIVE_PREFIX.length)}` : path;
-
-const reKey = <T>(record: Record<string, T>): Record<string, T> => {
-  const out: Record<string, T> = {};
-  for (const [path, value] of Object.entries(record)) {
-    out[normalize(path)] = value;
-  }
-  return out;
-};
-
 const manifests: Record<string, unknown> = manifestRecord;
-const exercises = reKey(exerciseModules);
-
-const source: TopicSource = createLazyTopicSource({ manifests, exercises });
+const loadSource = () => import('./topic-source').then(({ source }) => source);
 
 const rawCache = new Map<string, Promise<TopicBundle>>();
 const cache = new Map<string, TopicBundle>();
@@ -58,9 +33,9 @@ const manifestOf = (slug: string): TopicManifest | undefined => {
   return parsed;
 };
 
-export const topicTitleOf = (slug: string): string | undefined => {
-  const manifest = manifests[`/topics/${slug}/manifest.json`] as { title?: unknown } | undefined;
-  return typeof manifest?.title === 'string' ? manifest.title : undefined;
+export const topicTitleOf = (slug: string, language: TopicLanguage = 'ru'): string | undefined => {
+  const manifest = manifestOf(slug);
+  return manifest && topicTitle(manifest, language);
 };
 
 export const topicHasEn = (slug: string): boolean => {
@@ -77,14 +52,14 @@ export const topicHref = (slug: string, lang: TopicLanguage): string =>
 
 export const listTopicSlugs = async (): Promise<string[]> => {
   if (!cachedSlugs) {
-    cachedSlugs = await source.list();
+    cachedSlugs = await (await loadSource()).list();
   }
   return cachedSlugs;
 };
 
 export const resolveContentLanguage = (): TopicLanguage => {
   const { contentLanguage } = getSettings();
-  return contentLanguage === 'follow-ui' ? getCurrentLanguage() : contentLanguage;
+  return contentLanguage === 'follow-ui' ? getInterfaceLanguage() : contentLanguage;
 };
 
 const subscribeToLocale = (listener: () => void): (() => void) => {
@@ -99,7 +74,7 @@ export const useContentLanguage = (): TopicLanguage => {
   const { contentLanguage } = useSettings();
   const locale = useSyncExternalStore<TopicLanguage>(
     subscribeToLocale,
-    () => getCurrentLanguage(),
+    () => getInterfaceLanguage(),
     () => 'ru',
   );
   if (forced) return forced;
@@ -110,17 +85,31 @@ export const effectiveLanguage = (
   manifest: TopicManifest,
   requested: TopicLanguage = resolveContentLanguage(),
 ): TopicLanguage =>
-  manifest.availableLanguages.includes(requested) ? requested : manifest.primaryLanguage;
+  manifest.availableLanguages.includes(requested)
+    ? requested
+    : requested !== 'ru' && manifest.availableLanguages.includes('en')
+      ? 'en'
+      : manifest.primaryLanguage;
 
 export const conceptTitle = (
-  concept: Pick<TopicConcept, 'title' | 'titleEn'>,
+  concept: Pick<TopicConcept, 'title' | 'titleEn' | 'titles'>,
   language: TopicLanguage,
-): string => (language === 'en' && concept.titleEn ? concept.titleEn : concept.title);
+): string =>
+  language === 'ru'
+    ? concept.title
+    : ((language !== 'en' ? concept.titles?.[language] : undefined) ??
+      concept.titleEn ??
+      concept.title);
 
 export const topicTitle = (
-  manifest: Pick<TopicManifest, 'title' | 'titleEn'>,
+  manifest: Pick<TopicManifest, 'title' | 'titleEn' | 'titles'>,
   language: TopicLanguage,
-): string => (language === 'en' && manifest.titleEn ? manifest.titleEn : manifest.title);
+): string =>
+  language === 'ru'
+    ? manifest.title
+    : ((language !== 'en' ? manifest.titles?.[language] : undefined) ??
+      manifest.titleEn ??
+      manifest.title);
 
 const filterConceptByLanguage = (
   concept: ConceptBundle,
@@ -140,7 +129,9 @@ const loadRawBundle = (slug: string, language?: TopicLanguage): Promise<TopicBun
   const cacheKey = language ? `${slug}::${language}` : slug;
   const cached = rawCache.get(cacheKey);
   if (cached) return cached;
-  const pending = source.load(slug, language ? { languages: [language] } : undefined);
+  const pending = loadSource().then((source) =>
+    source.load(slug, language ? { languages: [language] } : undefined),
+  );
   rawCache.set(cacheKey, pending);
   pending.catch(() => {
     rawCache.delete(cacheKey);

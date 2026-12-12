@@ -37,13 +37,11 @@ import {
   loadSearchEntries,
   searchContentEntries,
   searchInterviewEntries,
-  searchLanguageOf,
   type SearchEntry,
 } from '@/lib/content-search';
 import { flashcardTopicSlugs } from '@/lib/flashcard-decks';
-import { getCurrentLanguage } from '@/lib/i18n';
 import { applyLanguageSelection } from '@/lib/localized-routes';
-import { conceptTitle, topicTitle } from '@/lib/topics';
+import { conceptTitle, topicTitle, useContentLanguage } from '@/lib/topics';
 import { useAllNotedKeys, useBookmarks } from '@/lib/use-learning';
 import { useVisibleManifests } from '@/lib/use-manifests';
 import { router } from '@/router';
@@ -87,7 +85,7 @@ interface CommandPaletteProps {
 }
 
 export default function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
-  const { t, i18n } = useTranslation('nav');
+  const { t } = useTranslation('nav');
   const { t: tCommon } = useTranslation('common');
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const search = useRouterState({ select: (state) => state.location.search });
@@ -99,8 +97,8 @@ export default function CommandPalette({ open, onOpenChange }: CommandPalettePro
   const bookmarks = useBookmarks();
   const notedKeys = useAllNotedKeys();
 
-  const searchLanguage = searchLanguageOf(i18n.resolvedLanguage);
-  const language = getCurrentLanguage();
+  const language = useContentLanguage();
+  const searchLanguage = language;
 
   useEffect(() => {
     if (!open) return;
@@ -255,7 +253,7 @@ export default function CommandPalette({ open, onOpenChange }: CommandPalettePro
                     {manifests.map((manifest) => (
                       <PaletteItem
                         key={`topic-${manifest.slug}`}
-                        value={`topic ${manifest.title} ${manifest.titleEn ?? ''} ${manifest.tags.join(' ')} ${manifest.slug}`}
+                        value={`topic ${topicTitle(manifest, language)} ${manifest.title} ${manifest.titleEn ?? ''} ${manifest.tags.join(' ')} ${manifest.slug}`}
                         onSelect={() => goTopic(manifest.slug)}
                         icon={runtimeIcon(manifest.runtime)}
                         title={topicTitle(manifest, language)}
@@ -318,7 +316,7 @@ export default function CommandPalette({ open, onOpenChange }: CommandPalettePro
                     {deckTopics.map((manifest) => (
                       <PaletteItem
                         key={`deck-${manifest.slug}`}
-                        value={`flashcards cards ${manifest.title} ${manifest.titleEn ?? ''} ${manifest.slug}`}
+                        value={`flashcards cards ${topicTitle(manifest, language)} ${manifest.title} ${manifest.titleEn ?? ''} ${manifest.slug}`}
                         onSelect={() => goFlashcards(manifest.slug)}
                         icon={<Layers size={14} />}
                         title={topicTitle(manifest, language)}

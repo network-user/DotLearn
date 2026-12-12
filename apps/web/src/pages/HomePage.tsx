@@ -47,7 +47,7 @@ import {
 import { MIN_SEARCH_QUERY_LENGTH, loadSearchEntries, type SearchEntry } from '@/lib/content-search';
 import { useForcedContentLanguage } from '@/lib/forced-language';
 import { fuzzyScore } from '@/lib/fuzzy';
-import { getCurrentLanguage } from '@/lib/i18n';
+import { LANGUAGE_NAMES } from '@/lib/i18n';
 import { computeMastery, countReadConcepts, useReadConceptsByTopic } from '@/lib/mastery';
 import { LEVEL_RANK, isPersonalized, usePersonalization } from '@/lib/personalization';
 import { openPersonalizeWizard } from '@/lib/personalize-wizard';
@@ -165,7 +165,7 @@ const statusRank = (row: TopicRow): number => {
 };
 
 const effectiveSearchLanguage = (language: string): 'en' | 'ru' =>
-  language === 'en' ? 'en' : 'ru';
+  language === 'ru' ? 'ru' : 'en';
 
 interface ContentHit {
   slug: string;
@@ -351,6 +351,7 @@ export const HomePage = () => {
         const contentHits = contentBySlug.get(row.manifest.slug) ?? [];
         const metaScore = hasQuery
           ? fuzzyScore(trimmedQuery, [
+              { text: topicTitle(row.manifest, language), weight: 6 },
               { text: row.manifest.title, weight: 6 },
               { text: row.manifest.titleEn ?? '', weight: 6 },
               { text: row.manifest.tags.join(' '), weight: 3 },
@@ -372,6 +373,7 @@ export const HomePage = () => {
     hasQuery,
     trimmedQuery,
     contentBySlug,
+    language,
   ]);
 
   const sortedRows = useMemo(() => {
@@ -649,7 +651,7 @@ interface HomeSearchPatch {
 
 const ContinueCard = ({ rows }: { rows: TopicRow[] }) => {
   const { t } = useTranslation('home');
-  const language = getCurrentLanguage();
+  const language = useContentLanguage();
   const place = useLastPlace();
   const bookmarked = useConceptBookmarked(place?.topicSlug ?? '', place?.conceptId);
   const note = useConceptNote(place?.topicSlug ?? '', place?.conceptId);
@@ -890,10 +892,10 @@ const Hero = ({ stats }: { stats: HeroStats }) => {
   const reduceMotion = useReducedMotion() ?? false;
   const scrollToTopics = (): void => {
     const el = document.querySelector('#topics');
-    el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    el?.scrollIntoView({ behavior: reduceMotion ? 'instant' : 'smooth', block: 'start' });
   };
   return (
-    <section className="relative pt-2">
+    <section className="dl-glass-hero" data-glass="hero">
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] gap-6 items-stretch">
         <div className="space-y-6">
           <motion.div
@@ -929,20 +931,14 @@ const Hero = ({ stats }: { stats: HeroStats }) => {
             >
               {t('cta.explore')}
             </Button>
-            <Link to="/submit">
-              <Button variant="outline" size="lg" trailingIcon={<ArrowUpRight size={16} />}>
-                {t('cta.submit')}
-              </Button>
+            <Link to="/submit" data-glass="control" className="dl-cta-link dl-cta-link-outline">
+              {t('cta.submit')} <ArrowUpRight size={16} aria-hidden />
             </Link>
-            <Link to="/flashcards">
-              <Button variant="ghost" size="lg" leadingIcon={<Layers size={16} />}>
-                {tCards('title')}
-              </Button>
+            <Link to="/flashcards" data-glass="control" className="dl-cta-link">
+              <Layers size={16} aria-hidden /> {tCards('title')}
             </Link>
-            <Link to="/map">
-              <Button variant="ghost" size="lg" leadingIcon={<Waypoints size={16} />}>
-                {t('mapCta')}
-              </Button>
+            <Link to="/map" data-glass="control" className="dl-cta-link">
+              <Waypoints size={16} aria-hidden /> {t('mapCta')}
             </Link>
           </motion.div>
         </div>
@@ -958,7 +954,7 @@ const Hero = ({ stats }: { stats: HeroStats }) => {
 const HeroSidePanel = ({ stats }: { stats: HeroStats }) => {
   const { t } = useTranslation('home');
   return (
-    <Surface variant="inset" rule="top" className="relative overflow-hidden h-full">
+    <Surface variant="chrome" className="dl-lens-side relative overflow-hidden h-full">
       <div className="p-6 flex flex-col h-full justify-between gap-6 min-h-[260px]">
         <p className="text-[13px] leading-relaxed text-fg-muted">
           <Trans
@@ -1325,7 +1321,7 @@ const TopicCard = memo(function TopicCard({
 }: TopicCardProps) {
   const { t } = useTranslation('home');
   const forcedLanguage = useForcedContentLanguage();
-  const language = getCurrentLanguage();
+  const language = useContentLanguage();
   const { manifest, total, passed, readConcepts } = row;
   const totalConcepts = manifest.concepts.length;
   const m = computeMastery(readConcepts, totalConcepts, passed, total);
@@ -1444,11 +1440,23 @@ const TopicCard = memo(function TopicCard({
               <Badge tone={DIFFICULTY_TONE[manifest.difficulty] ?? 'neutral'} variant="soft">
                 {manifest.difficulty}
               </Badge>
-              {availableLanguages.map((lang) => (
-                <Badge key={lang} tone="neutral" variant="outline">
-                  {t(`languageBadge.${lang}`)}
-                </Badge>
-              ))}
+              {availableLanguages.length > 3 ? (
+                <span
+                  title={availableLanguages.map((lang) => LANGUAGE_NAMES[lang]).join(', ')}
+                  className="text-[12px] text-fg-muted"
+                >
+                  {LANGUAGE_NAMES[effectiveLanguage(manifest, language)]} +
+                  {availableLanguages.length - 1}
+                </span>
+              ) : (
+                availableLanguages.map((lang) => (
+                  <Badge key={lang} tone="neutral" variant="outline">
+                    {lang === 'en' || lang === 'ru'
+                      ? t(`languageBadge.${lang}`)
+                      : LANGUAGE_NAMES[lang]}
+                  </Badge>
+                ))
+              )}
             </div>
             <span className="opacity-0 -translate-x-1 transition-[transform,opacity] duration-fast ease-standard group-hover:opacity-100 group-hover:translate-x-0">
               <ArrowRight size={16} className="text-accent" />
@@ -1512,5 +1520,5 @@ const NoMatchesState = ({ onReset }: { onReset: () => void }) => {
   );
 };
 
-const getAvailableLanguages = (manifest: TopicManifest): readonly ('ru' | 'en')[] =>
+const getAvailableLanguages = (manifest: TopicManifest): TopicManifest['availableLanguages'] =>
   manifest.availableLanguages;

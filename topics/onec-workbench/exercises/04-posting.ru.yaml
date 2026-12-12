@@ -1,0 +1,195 @@
+exercises:
+  - id: onec-trace-balance
+    concept: posting
+    type: onec-lab
+    difficulty: 2
+    mode: hybrid
+    prompt: 'По отчёту на складе осталось 2 фильтра. Выясните, какие два документа дали этот результат. Откройте остатки и выполните запрос движений с регистратором, видом и количеством.'
+    hints:
+      - 'В отчёте раскройте журнал движений. У прихода и расхода могут совпасть номера документов.'
+      - 'Нажмите «Шаблон движений», затем «Выполнить».'
+    seed:
+      today: '2026-03-20'
+      counterparties: [{ name: Мастерская }]
+      products: [{ name: Фильтр }]
+      warehouses: [{ name: Основной }]
+      receipts:
+        - posted: true
+          counterparty: Мастерская
+          warehouse: Основной
+          lines: [{ product: Фильтр, qty: 10, price: 250 }]
+      sales:
+        - posted: true
+          counterparty: Мастерская
+          warehouse: Основной
+          lines: [{ product: Фильтр, qty: 8, price: 250 }]
+    steps:
+      - id: stock
+        title: Сверьте остаток по складу
+        coach: 'Откройте «Отчёты», затем «Остатки товаров».'
+        expect:
+          - { kind: list, object: balances }
+          - { kind: balance, product: Фильтр, warehouse: Основной, qty: 2 }
+      - id: sources
+        title: Узнайте, откуда взялось 2
+        coach: 'В консоли запустите «Шаблон движений». Приход прибавляет 10, расход вычитает 8.'
+        expect:
+          - kind: query-result
+            rows:
+              - { Регистратор: Поступление 000001, Вид: Приход, Количество: 10 }
+              - { Регистратор: Реализация 000001, Вид: Расход, Количество: -8 }
+    goal:
+      - kind: query-result
+        rows:
+          - { Регистратор: Поступление 000001, Вид: Приход, Количество: 10 }
+          - { Регистратор: Реализация 000001, Вид: Расход, Количество: -8 }
+    solution:
+      - { op: open-list, object: balances }
+      - { op: run-query, text: 'ВЫБРАТЬ Регистратор, Вид, Количество ИЗ Движения' }
+
+  - id: onec-receipt-correction
+    concept: posting
+    type: onec-lab
+    difficulty: 3
+    mode: hybrid
+    prompt: 'В приходе указано 10 фильтров, 8 уже проданы. Проверьте исправление прихода на 7 без записи, затем исправьте на подтверждённые 9 и перепроведите. Убедитесь, что на складе 1 фильтр.'
+    hints:
+      - 'Правьте количество в существующей строке, а не создавайте новый документ.'
+      - '«Проверить проведение» объяснит, что случится с продажей 8. Не отменяйте продажу.'
+    seed:
+      today: '2026-03-20'
+      counterparties: [{ name: Мастерская }]
+      products: [{ name: Фильтр }]
+      warehouses: [{ name: Основной }]
+      receipts:
+        - posted: true
+          counterparty: Мастерская
+          warehouse: Основной
+          lines: [{ product: Фильтр, qty: 10, price: 250 }]
+      sales:
+        - posted: true
+          counterparty: Мастерская
+          warehouse: Основной
+          lines: [{ product: Фильтр, qty: 8, price: 250 }]
+    steps:
+      - id: impossible
+        title: Проверьте приход 7
+        coach: '«Документы» → «Поступление товаров». Откройте 000001. «Изменить», введите 7, «Применить», затем «Проверить проведение».'
+        expect:
+          - { kind: posting-check, doc: receipt, result: negative-stock, impact: { product: Фильтр, warehouse: Основной, after: -1 } }
+          - { kind: balance, product: Фильтр, warehouse: Основной, qty: 2 }
+      - id: replace
+        title: Исправьте приход на 9
+        coach: 'Измените количество на 9 и нажмите «Перепровести». Старое движение на 10 заменится новым.'
+        expect:
+          - { kind: balance, product: Фильтр, warehouse: Основной, qty: 1 }
+      - id: verify
+        title: Откройте отчёт
+        coach: 'Нажмите «К остаткам». Раскройте журнал движений. Проверьте приход 9 и расход 8.'
+        expect:
+          - { kind: list, object: balances }
+          - { kind: balance, product: Фильтр, warehouse: Основной, qty: 1 }
+    goal:
+      - { kind: balance, product: Фильтр, warehouse: Основной, qty: 1 }
+      - kind: document-posted
+        doc: receipt
+        counterparty: Мастерская
+        warehouse: Основной
+        posted: true
+        lines: [{ product: Фильтр, qty: 9 }]
+      - kind: document-posted
+        doc: sale
+        counterparty: Мастерская
+        warehouse: Основной
+        posted: true
+        lines: [{ product: Фильтр, qty: 8 }]
+    solution:
+      - { op: open-receipt, id: receipt-1 }
+      - { op: set-line-qty, index: 0, qty: 7 }
+      - { op: check-posting }
+      - { op: set-line-qty, index: 0, qty: 9 }
+      - { op: post-receipt }
+      - { op: open-list, object: balances }
+
+  - id: onec-reserve-rule
+    concept: posting
+    type: onec-lab
+    difficulty: 4
+    mode: hybrid
+    prompt: 'На складе 10 фильтров, 8 уже выданы. Для экстренных заказов теперь нужно оставлять минимум 3. Настройте правило и проверьте старую продажу без записи. По согласованию с покупателем уменьшите её до 7, перепроведите и сверьте журнал запросом.'
+    hints:
+      - 'В разделе «Конфигурация» задайте минимум 3. Перейдите к реализациям и откройте существующий документ 000001.'
+      - 'Сначала «Проверить проведение». Это проба, расход пока равен 8. Измените количество на 7 и снова выполните проверку.'
+      - 'После перепроведения нажмите «К остаткам». Вставьте шаблон движений и выполните запрос.'
+    seed:
+      today: '2026-03-20'
+      counterparties: [{ name: Мастерская }]
+      products: [{ name: Фильтр }]
+      warehouses: [{ name: Основной }]
+      receipts:
+        - posted: true
+          counterparty: Мастерская
+          warehouse: Основной
+          lines: [{ product: Фильтр, qty: 10, price: 250 }]
+      sales:
+        - posted: true
+          counterparty: Мастерская
+          warehouse: Основной
+          lines: [{ product: Фильтр, qty: 8, price: 250 }]
+    steps:
+      - id: configure
+        title: Установите минимум 3
+        coach: 'В разделе «Конфигурация» задайте минимум 3 и примените правило. Оно не меняет документы задним числом.'
+        expect:
+          - { kind: stock-floor, qty: 3 }
+      - id: refusal
+        title: Воспроизведите отказ
+        coach: '«К реализациям» → 000001 → «Проверить проведение». При расходе 8 осталось бы только 2.'
+        expect:
+          - { kind: stock-floor, qty: 3 }
+          - { kind: posting-check, doc: sale, result: stock-floor, impact: { product: Фильтр, warehouse: Основной, after: 2 } }
+          - { kind: balance, product: Фильтр, warehouse: Основной, qty: 2 }
+      - id: dry-run
+        title: Проверьте исправление без записи
+        coach: 'Нажмите «Изменить», введите 7, «Применить» и «Проверить проведение». В «Движениях» всё ещё расход 8.'
+        expect:
+          - { kind: stock-floor, qty: 3 }
+          - { kind: posting-check, doc: sale, result: ok, impact: { product: Фильтр, warehouse: Основной, after: 3 } }
+          - { kind: balance, product: Фильтр, warehouse: Основной, qty: 2 }
+      - id: repost
+        title: Перепроведите реализацию
+        coach: 'Нажмите «Перепровести». В регистре должен остаться один расход 7. Итог по складу равен 3.'
+        expect:
+          - { kind: balance, product: Фильтр, warehouse: Основной, qty: 3 }
+      - id: audit
+        title: Сверьте движения запросом
+        coach: 'Откройте «К остаткам». В консоли нажмите «Шаблон движений» и «Выполнить».'
+        expect:
+          - kind: query-result
+            rows:
+              - { Регистратор: Поступление 000001, Вид: Приход, Количество: 10 }
+              - { Регистратор: Реализация 000001, Вид: Расход, Количество: -7 }
+    goal:
+      - { kind: stock-floor, qty: 3 }
+      - { kind: balance, product: Фильтр, warehouse: Основной, qty: 3 }
+      - kind: document-posted
+        doc: sale
+        posted: true
+        warehouse: Основной
+        counterparty: Мастерская
+        lines: [{ product: Фильтр, qty: 7 }]
+      - kind: query-result
+        rows:
+          - { Регистратор: Поступление 000001, Вид: Приход, Количество: 10 }
+          - { Регистратор: Реализация 000001, Вид: Расход, Количество: -7 }
+    solution:
+      - { op: open-section, section: config }
+      - { op: set-stock-floor, qty: 3 }
+      - { op: open-list, object: sales }
+      - { op: open-sale, id: sale-1 }
+      - { op: check-posting }
+      - { op: set-line-qty, index: 0, qty: 7 }
+      - { op: check-posting }
+      - { op: post-sale }
+      - { op: open-list, object: balances }
+      - { op: run-query, text: 'ВЫБРАТЬ Регистратор, Вид, Количество ИЗ Движения' }

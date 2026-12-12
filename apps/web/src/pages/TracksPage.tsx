@@ -4,8 +4,9 @@ import { useTranslation } from 'react-i18next';
 
 import { ProgressRing } from '@/components/ui/ProgressRing';
 import { Surface } from '@/components/ui/Surface';
+import { getCurrentLanguage } from '@/lib/i18n';
 import { Seo } from '@/lib/seo';
-import { tracks, type Track } from '@/lib/tracks';
+import { trackDescription, tracks, type Track } from '@/lib/tracks';
 import { useTrackAggregates, type TrackAggregate } from '@/lib/use-tracks';
 
 export const TracksPage = () => {
@@ -67,7 +68,9 @@ const TrackCard = ({
               indicatorClassName={percent === 100 ? 'text-ok' : 'text-accent'}
             />
           </div>
-          <p className="text-[13px] leading-relaxed text-fg-muted">{track.description}</p>
+          <p className="text-[13px] leading-relaxed text-fg-muted">
+            {trackDescription(track, getCurrentLanguage())}
+          </p>
           <div className="mt-auto flex items-center justify-between gap-2 pt-1">
             <span className="text-[11px] text-fg-subtle tabular-nums">
               {t('progress.summary', { mastered: masteredCount, total: presentCount, percent })}

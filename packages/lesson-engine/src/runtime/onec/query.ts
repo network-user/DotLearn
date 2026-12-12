@@ -1,3 +1,4 @@
+import type { StockMovement } from './state';
 import { OnecCommandError } from './errors';
 
 export type QueryValue = string | number | boolean;
@@ -20,12 +21,23 @@ export interface QueryBalance {
 }
 
 export interface QuerySource {
+  movements: readonly StockMovement[];
   balances: readonly QueryBalance[];
   receipts: readonly QueryDoc[];
   sales: readonly QueryDoc[];
 }
 
 const COLUMNS = {
+  Движения: [
+    'Регистратор',
+    'Строка',
+    'Дата',
+    'Вид',
+    'Номенклатура',
+    'Склад',
+    'Количество',
+    'Сумма',
+  ],
   Остатки: ['Номенклатура', 'Склад', 'Количество', 'Сумма'],
   Поступления: ['Номер', 'Дата', 'Контрагент', 'Склад', 'Проведен', 'Пометка'],
   Реализации: ['Номер', 'Дата', 'Контрагент', 'Склад', 'Проведен', 'Пометка'],
@@ -34,7 +46,7 @@ const COLUMNS = {
 type SourceName = keyof typeof COLUMNS;
 
 const QUERY_PATTERN =
-  /^\s*выбрать\s+(.+?)\s+из\s+(остатки|поступления|реализации)(?:\s+где\s+([a-zа-яё0-9_]+)\s*=\s*(?:"([^"]*)"|(-?\d+(?:\.\d+)?)|(да|нет)))?\s*$/i;
+  /^\s*выбрать\s+(.+?)\s+из\s+(остатки|поступления|реализации|движения)(?:\s+где\s+([a-zа-яё0-9_]+)\s*=\s*(?:"([^"]*)"|(-?\d+(?:\.\d+)?)|(да|нет)))?\s*$/i;
 
 const sourceName = (raw: string): SourceName => {
   const found = (Object.keys(COLUMNS) as SourceName[]).find(
@@ -55,6 +67,18 @@ const docRows = (docs: readonly QueryDoc[]): QueryRow[] =>
   }));
 
 const sourceRows = (source: QuerySource, name: SourceName): QueryRow[] => {
+  if (name === 'Движения') {
+    return source.movements.map((move) => ({
+      Регистратор: move.registrar,
+      Строка: move.line,
+      Дата: move.date,
+      Вид: move.kind === 'sale' ? 'Расход' : 'Приход',
+      Номенклатура: move.productName,
+      Склад: move.warehouseName,
+      Количество: move.qty,
+      Сумма: move.sum,
+    }));
+  }
   if (name === 'Остатки') {
     return source.balances.map((row) => ({
       Номенклатура: row.productName,
@@ -90,13 +114,17 @@ export const runOnecQuery = (source: QuerySource, text: string): QueryRow[] => {
   if (!match) {
     throw new OnecCommandError(
       'bad-query',
-      'Запрос: ВЫБРАТЬ поля ИЗ Остатки|Поступления|Реализации [ГДЕ Поле = "текст"]',
+      'Запрос: ВЫБРАТЬ поля ИЗ Остатки|Поступления|Реализации|Движения [ГДЕ Поле = "текст"]',
     );
   }
   const name = sourceName(match[2] ?? '');
   const columns = COLUMNS[name];
   let rows = sourceRows(source, name);
   if (match[3]) {
+    const field = match[3];
+    if (!columns.some((name) => name.toLowerCase() === field.toLowerCase())) {
+      throw new OnecCommandError('bad-query', `В таблице нет поля «${field}»`);
+    }
     const expected: QueryValue =
       match[6] !== undefined
         ? match[6].toLowerCase() === 'да'

@@ -53,6 +53,8 @@ export interface OnecUi {
 
 export interface OnecState {
   today: string;
+  stockFloor: number;
+  postingCheck: PostingCheck | null;
   counterparties: CatalogItem[];
   products: CatalogItem[];
   warehouses: CatalogItem[];
@@ -89,7 +91,9 @@ const bucket = (state: OnecState, kind: OnecDocKind): Receipt[] =>
   kind === 'sale' ? state.sales : state.receipts;
 
 const withBucket = (state: OnecState, kind: OnecDocKind, docs: Receipt[]): OnecState =>
-  kind === 'sale' ? { ...state, sales: docs } : { ...state, receipts: docs };
+  kind === 'sale'
+    ? { ...state, sales: docs, lastQuery: null }
+    : { ...state, receipts: docs, lastQuery: null };
 
 const requireNamed = (
   items: readonly CatalogItem[],
@@ -159,6 +163,8 @@ export const createOnecState = (seed: OnecSeed): OnecState => {
   };
   return {
     today: seed.today,
+    stockFloor: 0,
+    postingCheck: null,
     ...catalogs,
     receipts: materializeDocs('receipt', seed.receipts, catalogs, seed.today),
     sales: materializeDocs('sale', seed.sales, catalogs, seed.today),
@@ -180,6 +186,7 @@ const requireDraft = (state: OnecState, kind?: OnecDocKind): ReceiptDraft => {
 
 const withDraft = (state: OnecState, draft: ReceiptDraft): OnecState => ({
   ...state,
+  postingCheck: null,
   ui: {
     ...state.ui,
     section: 'documents',
@@ -211,35 +218,136 @@ const ensureUsable = (item: CatalogItem, label: string): void => {
   }
 };
 
-const stockWithout = (state: OnecState, ignoreId: string | null): BalanceRow[] => {
-  const shadow: OnecState = {
-    ...state,
-    sales: state.sales.map((doc) => (doc.id === ignoreId ? { ...doc, posted: false } : doc)),
-    receipts: state.receipts.map((doc) => (doc.id === ignoreId ? { ...doc, posted: false } : doc)),
-  };
-  return onecBalances(shadow);
+/**
+ * The register has one source of truth: the persisted lines of posted documents.
+ * Never read form edits here. A re-post replaces the recorder's lines, not its history.
+ */
+export interface StockMovement extends BalanceRow {
+  recorderId: string;
+  registrar: string;
+  date: string;
+  line: number;
+  kind: OnecDocKind;
+}
+
+export const onecMovements = (state: OnecState): StockMovement[] => {
+  const result: StockMovement[] = [];
+  for (const doc of [...state.receipts, ...state.sales]) {
+    if (!doc.posted) continue;
+    const sign = doc.kind === 'sale' ? -1 : 1;
+    doc.lines.forEach((line, index) => {
+      result.push({
+        recorderId: doc.id,
+        registrar: (doc.kind === 'sale' ? 'Реализация ' : 'Поступление ') + doc.number,
+        line: index + 1,
+        date: doc.date,
+        kind: doc.kind,
+        productName: line.productName,
+        warehouseName: doc.warehouseName,
+        qty: sign * line.qty,
+        sum: sign * line.qty * line.price,
+      });
+    });
+  }
+  return result;
 };
 
-const assertStock = (state: OnecState, draft: ReceiptDraft): void => {
-  if (draft.kind !== 'sale') return;
-  const available = stockWithout(state, draft.persistedId);
-  const needed = new Map<string, number>();
-  for (const line of draft.lines) {
-    const key = `${line.productName}\0${draft.warehouseName}`;
-    needed.set(key, (needed.get(key) ?? 0) + line.qty);
-  }
-  for (const [key, qty] of needed) {
-    const [productName, warehouseName] = key.split('\0');
-    const row = available.find(
-      (item) => item.productName === productName && item.warehouseName === warehouseName,
-    );
-    if ((row?.qty ?? 0) + 1e-9 < qty) {
-      throw new OnecCommandError(
-        'negative-stock',
-        `Не хватает «${productName}» на складе «${warehouseName}». В наличии ${row?.qty ?? 0}`,
-      );
+export interface PostingImpact {
+  productName: string;
+  warehouseName: string;
+  before: number;
+  previous: number;
+  proposed: number;
+  after: number;
+  minimum: number;
+}
+
+export interface PostingCheck {
+  doc: OnecDocKind;
+  code: string;
+  message: string;
+  impact: PostingImpact[];
+}
+
+const cell = (product: string, warehouse: string): string => JSON.stringify([product, warehouse]);
+const formatUnits = (qty: number): string =>
+  qty.toLocaleString('ru-RU', { maximumFractionDigits: 9 });
+
+// Work on the union of the old and new dimensions. Checking only the destination
+// would let a receipt be moved away from a warehouse that already sold its stock.
+const project = (state: OnecState, draft: ReceiptDraft, removing = false): PostingImpact[] => {
+  const moves = onecMovements(state);
+  const rows = new Map<string, PostingImpact>();
+  const rowFor = (productName: string, warehouseName: string): PostingImpact => {
+    const key = cell(productName, warehouseName);
+    const row = rows.get(key) ?? {
+      productName,
+      warehouseName,
+      before: 0,
+      previous: 0,
+      proposed: 0,
+      after: 0,
+      minimum: 0,
+    };
+    rows.set(key, row);
+    return row;
+  };
+  if (draft.persistedId) {
+    for (const move of moves) {
+      if (move.recorderId === draft.persistedId)
+        rowFor(move.productName, move.warehouseName).previous += move.qty;
     }
   }
+  if (!removing) {
+    for (const line of draft.lines) {
+      const row = rowFor(line.productName, draft.warehouseName);
+      row.proposed += draft.kind === 'sale' ? -line.qty : line.qty;
+      if (draft.kind === 'sale') row.minimum = state.stockFloor;
+    }
+  }
+  for (const move of moves) {
+    const row = rows.get(cell(move.productName, move.warehouseName));
+    if (row) row.before += move.qty;
+  }
+  for (const row of rows.values()) row.after = row.before - row.previous + row.proposed;
+  return [...rows.values()];
+};
+
+const assertStock = (impact: PostingImpact[]): void => {
+  for (const row of impact) {
+    const { productName, warehouseName, after, minimum } = row;
+    if (!Number.isFinite(after))
+      throw new OnecCommandError('bad-qty', 'Слишком большое количество');
+    if (after + 1e-9 >= minimum) continue;
+    const place = `«${productName}» · ${warehouseName}`;
+    const short = formatUnits(minimum - after);
+    if (after < -1e-9) {
+      throw new OnecCommandError(
+        'negative-stock',
+        `${place}. Остаток станет ${formatUnits(after)}. Нельзя списать больше, чем поступило. Не хватает ${formatUnits(-after)}.`,
+      );
+    }
+    throw new OnecCommandError(
+      'stock-floor',
+      `${place}. Останется ${formatUnits(after)}, минимум ${formatUnits(minimum)}. Уменьшите расход на ${short} или оформите поступление.`,
+    );
+  }
+};
+
+const changeQty = (state: OnecState, index: number, qty: number): OnecState => {
+  const draft = requireDraft(state);
+  const line = draft.lines[index];
+  if (!Number.isInteger(index) || !line)
+    throw new OnecCommandError('bad-index', 'Нет строки с таким номером');
+  if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(line.price * qty)) {
+    throw new OnecCommandError(
+      'bad-qty',
+      'Количество должно быть положительным числом допустимого размера',
+    );
+  }
+  const lines = [...draft.lines];
+  lines[index] = { ...line, qty };
+  return withDraft(state, { ...draft, lines });
 };
 
 const writeDoc = (state: OnecState, draft: ReceiptDraft, posted: boolean): OnecState => {
@@ -268,7 +376,7 @@ const writeDoc = (state: OnecState, draft: ReceiptDraft, posted: boolean): OnecS
       );
       ensureUsable(product, 'Номенклатура');
     }
-    assertStock(state, draft);
+    assertStock(project(state, draft));
   }
   const docs = bucket(state, draft.kind);
   if (draft.persistedId) {
@@ -368,8 +476,10 @@ const addLine = (
     'unknown-product',
     'Нет такой номенклатуры',
   );
-  if (!(qty > 0)) throw new OnecCommandError('bad-qty', 'Количество должно быть больше нуля');
-  if (price < 0) throw new OnecCommandError('bad-price', 'Цена не может быть отрицательной');
+  if (!Number.isFinite(qty) || !(qty > 0))
+    throw new OnecCommandError('bad-qty', 'Количество должно быть больше нуля');
+  if (!Number.isFinite(price * qty) || price < 0)
+    throw new OnecCommandError('bad-price', 'Цена не может быть отрицательной');
   return withDraft(state, {
     ...draft,
     lines: [...draft.lines, { productName: product.name, qty, price }],
@@ -392,6 +502,7 @@ const unpost = (state: OnecState, kind: OnecDocKind): OnecState => {
   const current = persistedOf(state, draft);
   if (!current) throw new OnecCommandError('not-saved', 'Документ ещё не записан');
   if (!current.posted) throw new OnecCommandError('not-posted', 'Документ не проведён');
+  assertStock(project(state, draft, true));
   const next = bucket(state, kind).map((doc) =>
     doc.id === current.id ? { ...doc, posted: false } : doc,
   );
@@ -400,11 +511,40 @@ const unpost = (state: OnecState, kind: OnecDocKind): OnecState => {
 
 export const applyOnecCommand = (state: OnecState, command: OnecCommand): OnecState => {
   switch (command.op) {
+    case 'set-stock-floor': {
+      if (!Number.isInteger(command.qty) || command.qty < 0 || command.qty > 1_000_000) {
+        throw new OnecCommandError('bad-minimum', 'Введите целое число от 0 до 1 000 000');
+      }
+      return { ...state, stockFloor: command.qty, postingCheck: null };
+    }
+    case 'set-line-qty':
+      return changeQty(state, command.index, command.qty);
+    case 'check-posting': {
+      const draft = requireDraft(state);
+      const impact = project(state, draft);
+      let code = 'ok';
+      const action = persistedOf(state, draft)?.posted ? 'Перепровести' : 'Провести';
+      let message = `Проверка пройдена. Нажмите «${action}», чтобы применить движения.`;
+      try {
+        // Use the real posting path, then discard the immutable result.
+        writeDoc(state, draft, true);
+      } catch (error) {
+        if (!(error instanceof OnecCommandError)) throw error;
+        code = error.code;
+        message = error.message;
+      }
+      return { ...state, postingCheck: { doc: draft.kind, code, message, impact } };
+    }
     case 'open-section':
-      return { ...state, ui: { section: command.section, list: null, draft: null } };
+      return {
+        ...state,
+        postingCheck: null,
+        ui: { section: command.section, list: null, draft: null },
+      };
     case 'open-list':
       return {
         ...state,
+        postingCheck: null,
         ui: { section: sectionOfList(command.object), list: command.object, draft: null },
       };
     case 'create-catalog': {
@@ -486,13 +626,18 @@ export const applyOnecCommand = (state: OnecState, command: OnecCommand): OnecSt
         lastQuery: {
           text: command.text,
           rows: runOnecQuery(
-            { balances: onecBalances(state), receipts: state.receipts, sales: state.sales },
+            {
+              movements: onecMovements(state),
+              balances: onecBalances(state),
+              receipts: state.receipts,
+              sales: state.sales,
+            },
             command.text,
           ),
         },
       };
     case 'close-form':
-      return { ...state, ui: { ...state.ui, draft: null } };
+      return { ...state, postingCheck: null, ui: { ...state.ui, draft: null } };
   }
 };
 
@@ -511,7 +656,7 @@ const addMovement = (
   qty: number,
   sum: number,
 ): void => {
-  const key = `${productName}\0${warehouseName}`;
+  const key = cell(productName, warehouseName);
   const current = rows.get(key) ?? { productName, warehouseName, qty: 0, sum: 0 };
   current.qty += qty;
   current.sum += sum;
@@ -521,17 +666,8 @@ const addMovement = (
 
 export const onecBalances = (state: OnecState): BalanceRow[] => {
   const rows = new Map<string, BalanceRow>();
-  for (const doc of state.receipts) {
-    if (!doc.posted) continue;
-    for (const line of doc.lines) {
-      addMovement(rows, line.productName, doc.warehouseName, line.qty, line.qty * line.price);
-    }
-  }
-  for (const doc of state.sales) {
-    if (!doc.posted) continue;
-    for (const line of doc.lines) {
-      addMovement(rows, line.productName, doc.warehouseName, -line.qty, -line.qty * line.price);
-    }
+  for (const move of onecMovements(state)) {
+    addMovement(rows, move.productName, move.warehouseName, move.qty, move.sum);
   }
   return [...rows.values()];
 };
