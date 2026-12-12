@@ -26,7 +26,7 @@ export const EXERCISE_FILE_PATTERN = new RegExp(
   '^exercises/\\d{2}-[a-z0-9-]+\\.(' + languagePattern + ')\\.yaml$',
 );
 const fileSuffix = new RegExp('\\.(' + languagePattern + ')\\.(?:mdx|yaml)$');
-const LocalTitles = z.record(
+const LocalTitles = z.partialRecord(
   TopicLanguage.exclude(['ru', 'en']),
   z.string().trim().min(1).max(100),
 );
@@ -68,7 +68,7 @@ export const isHttpUrl = (value: string): boolean => /^https?:\/\//i.test(value)
 
 export const TopicSourceRef = z.object({
   title: z.string().min(1),
-  titles: z.record(TopicLanguage, z.string().trim().min(1)).optional(),
+  titles: z.partialRecord(TopicLanguage, z.string().trim().min(1)).optional(),
   url: z.string().url().refine(isHttpUrl, { message: 'url must use the http(s) scheme' }),
 });
 export type TopicSourceRef = z.infer<typeof TopicSourceRef>;
@@ -83,7 +83,7 @@ export const TopicManifestObject = z
     title: z.string().min(3).max(80),
     titleEn: z.string().min(3).max(80).optional(),
     titles: LocalTitles.optional(),
-    descriptions: z.record(TopicLanguage, z.string().trim().min(1).max(200)).optional(),
+    descriptions: z.partialRecord(TopicLanguage, z.string().trim().min(1).max(200)).optional(),
     version: z.string().regex(SEMVER_PATTERN),
     availableLanguages: z.array(TopicLanguage).min(1),
     primaryLanguage: TopicLanguage,
