@@ -35,9 +35,6 @@ import {
   loadTheoryFile,
   conceptTitleFor,
   topicHasEn,
-  topicLastmod,
-  latestMtimeIso,
-  toSitemapDate,
 } from './seo-lib.mjs';
 
 // --- small localized bits (kept local: prerender.mjs already owns its own
@@ -789,9 +786,8 @@ const xmlEscape = (value) =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;');
 
-const urlEntry = (loc, alternates, lastmod) => {
+const urlEntry = (loc, alternates) => {
   const lines = ['  <url>', `    <loc>${xmlEscape(loc)}</loc>`];
-  if (lastmod) lines.push(`    <lastmod>${xmlEscape(lastmod)}</lastmod>`);
   for (const alt of alternates) {
     lines.push(
       `    <xhtml:link rel="alternate" hreflang="${xmlEscape(alt.hreflang)}" href="${xmlEscape(alt.href)}"/>`,
@@ -801,56 +797,39 @@ const urlEntry = (loc, alternates, lastmod) => {
   return lines.join('\n');
 };
 
-const interviewLastmod = (question) => {
-  const paths = [join(REPO_ROOT, 'interview', question.path)];
-  if (question.path.endsWith('.ru.mdx')) {
-    paths.push(join(REPO_ROOT, 'interview', question.path.replace(/\.ru\.mdx$/, '.en.mdx')));
-  }
-  return latestMtimeIso(paths);
-};
-
-function buildSitemap(siteUrl, topics, interviewIndex) {
+// Checkout/file mtimes and the build date are not content modification dates.
+export function buildSitemap(siteUrl, topics, interviewIndex) {
   const urls = [];
-  const buildDay = toSitemapDate(new Date());
   const homeAlternates = alternatesFor(siteUrl, { ru: '/', en: '/en' });
-  urls.push(urlEntry(`${siteUrl}/`, homeAlternates, buildDay));
-  urls.push(urlEntry(`${siteUrl}/en`, homeAlternates, buildDay));
+  urls.push(urlEntry(`${siteUrl}/`, homeAlternates));
+  urls.push(urlEntry(`${siteUrl}/en`, homeAlternates));
 
   for (const topic of topics) {
     const ruPath = `/topics/${topic.slug}`;
-    const lastmod = topicLastmod(topic);
     const alternates = topicHasEn(topic)
       ? alternatesFor(siteUrl, { ru: ruPath, en: `/en/topics/${topic.slug}` })
       : [];
-    urls.push(urlEntry(`${siteUrl}${ruPath}`, alternates, lastmod));
+    urls.push(urlEntry(`${siteUrl}${ruPath}`, alternates));
   }
 
   for (const topic of topics) {
     if (!topicHasEn(topic)) continue;
     const ruPath = `/topics/${topic.slug}`;
     const enPath = `/en/topics/${topic.slug}`;
-    urls.push(
-      urlEntry(
-        `${siteUrl}${enPath}`,
-        alternatesFor(siteUrl, { ru: ruPath, en: enPath }),
-        topicLastmod(topic),
-      ),
-    );
+    urls.push(urlEntry(`${siteUrl}${enPath}`, alternatesFor(siteUrl, { ru: ruPath, en: enPath })));
   }
 
   for (const q of interviewIndex) {
     const ruPath = `/interview/${q.id}`;
     const enPath = `/en/interview/${q.id}`;
-    const lastmod = interviewLastmod(q);
     const alternates = alternatesFor(siteUrl, { ru: ruPath, en: enPath });
-    urls.push(urlEntry(`${siteUrl}${ruPath}`, alternates, lastmod));
+    urls.push(urlEntry(`${siteUrl}${ruPath}`, alternates));
   }
   for (const q of interviewIndex) {
     const ruPath = `/interview/${q.id}`;
     const enPath = `/en/interview/${q.id}`;
-    const lastmod = interviewLastmod(q);
     const alternates = alternatesFor(siteUrl, { ru: ruPath, en: enPath });
-    urls.push(urlEntry(`${siteUrl}${enPath}`, alternates, lastmod));
+    urls.push(urlEntry(`${siteUrl}${enPath}`, alternates));
   }
 
   const glossaryAlternates = alternatesFor(siteUrl, { ru: '/glossary', en: '/en/glossary' });
@@ -858,10 +837,10 @@ function buildSitemap(siteUrl, topics, interviewIndex) {
   for (const hub of HUB_ORDER) {
     const alt =
       hub === 'glossary' ? glossaryAlternates : hub === 'interview' ? interviewAlternates : [];
-    urls.push(urlEntry(`${siteUrl}/${hub}`, alt, buildDay));
+    urls.push(urlEntry(`${siteUrl}/${hub}`, alt));
   }
-  urls.push(urlEntry(`${siteUrl}/en/glossary`, glossaryAlternates, buildDay));
-  urls.push(urlEntry(`${siteUrl}/en/interview`, interviewAlternates, buildDay));
+  urls.push(urlEntry(`${siteUrl}/en/glossary`, glossaryAlternates));
+  urls.push(urlEntry(`${siteUrl}/en/interview`, interviewAlternates));
 
   return (
     '<?xml version="1.0" encoding="UTF-8"?>\n' +
@@ -873,15 +852,17 @@ function buildSitemap(siteUrl, topics, interviewIndex) {
 
 // --- robots.txt ------------------------------------------------------------
 
-const normalizeAdminPath = (raw) => {
-  const value = String(raw ?? '/admin').trim() || '/admin';
-  const withSlash = value.startsWith('/') ? value : `/${value}`;
-  return withSlash.replace(/\/+$/, '') || '/admin';
-};
-
-export const buildRobots = (siteUrl, options = {}) => {
-  const adminPath = normalizeAdminPath(options.adminPath ?? process.env.VITE_ADMIN_PATH);
-  return `User-agent: *
+// All crawler groups share the same exclusions. Never echo the configured
+// admin route in a public file; the SPA fallback has server-side noindex.
+export const buildRobots = (siteUrl) => `User-agent: *
+User-agent: GPTBot
+User-agent: OAI-SearchBot
+User-agent: ClaudeBot
+User-agent: anthropic-ai
+User-agent: PerplexityBot
+User-agent: Google-Extended
+User-agent: CCBot
+Allow: /
 Disallow: /settings
 Disallow: /progress
 Disallow: /today
@@ -890,34 +871,13 @@ Disallow: /submit
 Disallow: /search
 Disallow: /library
 Disallow: /analytics
-Disallow: ${adminPath}
+Disallow: /en/analytics
 Disallow: /flashcards/practice
 Disallow: /interview/exam
-
-User-agent: GPTBot
-Allow: /
-
-User-agent: OAI-SearchBot
-Allow: /
-
-User-agent: ClaudeBot
-Allow: /
-
-User-agent: anthropic-ai
-Allow: /
-
-User-agent: PerplexityBot
-Allow: /
-
-User-agent: Google-Extended
-Allow: /
-
-User-agent: CCBot
-Allow: /
+Disallow: /api/
 
 Sitemap: ${siteUrl}/sitemap.xml
 `;
-};
 
 // --- llms.txt ----------------------------------------------------------------
 

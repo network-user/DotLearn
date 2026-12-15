@@ -32,6 +32,8 @@ import {
   topicHasEn,
   loadLocale,
   parseTheoryFrontmatter,
+  renderPageShell,
+  interviewResource,
 } from './seo-lib.mjs';
 import { emitSeoArtifacts } from './seo-artifacts.mjs';
 
@@ -370,22 +372,6 @@ const renderTheoryBody = async (absPath, body, options = compileOptions) => {
 
 const stripLeadingH1 = (html) => html.replace(/^\s*<h1\b[^>]*>[\s\S]*?<\/h1>/i, '');
 
-const htmlToText = (html) =>
-  html
-    .replace(/<\/(p|div|section|li|h[1-6]|pre|tr|blockquote|figcaption)>/gi, '\n')
-    .replace(/<li\b[^>]*>/gi, '- ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&#x27;/gi, "'")
-    .replace(/&amp;/g, '&')
-    .replace(/[ \t]+\n/g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .replace(/[ \t]{2,}/g, ' ')
-    .trim();
-
 const firstProseBlock = (body) => {
   for (const raw of body.split(/\r?\n\r?\n+/)) {
     const b = raw.trim();
@@ -448,12 +434,12 @@ const renderConceptSection = async (topic, concept, lang) => {
 // --- page assembly -----------------------------------------------------------
 
 const jsonLdScript = (obj) =>
-  `<script type="application/ld+json">${JSON.stringify(obj).replace(/</g, '\\u003c')}</script>`;
+  `<script type="application/ld+json" data-seo="1">${JSON.stringify(obj).replace(/</g, '\\u003c')}</script>`;
 
 const metaTag = (attrs) =>
   `<meta ${Object.entries(attrs)
     .map(([key, value]) => `${key}="${escapeAttr(value)}"`)
-    .join(' ')}>`;
+    .join(' ')} data-seo="1">`;
 
 const buildHead = ({
   lang,
@@ -465,17 +451,19 @@ const buildHead = ({
   ogImage,
   jsonLd,
 }) => {
-  const lines = [`<link rel="canonical" href="${escapeAttr(canonical)}">`];
+  const lines = canonical
+    ? [`<link rel="canonical" href="${escapeAttr(canonical)}" data-seo="1">`]
+    : [];
   for (const alt of alternates) {
     lines.push(
-      `<link rel="alternate" hreflang="${escapeAttr(alt.hreflang)}" href="${escapeAttr(alt.href)}">`,
+      `<link rel="alternate" hreflang="${escapeAttr(alt.hreflang)}" href="${escapeAttr(alt.href)}" data-seo="1">`,
     );
   }
   if (description) lines.push(metaTag({ name: 'description', content: description }));
   lines.push(metaTag({ property: 'og:title', content: ogTitle }));
   if (description) lines.push(metaTag({ property: 'og:description', content: description }));
   lines.push(metaTag({ property: 'og:type', content: ogType }));
-  lines.push(metaTag({ property: 'og:url', content: canonical }));
+  if (canonical) lines.push(metaTag({ property: 'og:url', content: canonical }));
   lines.push(metaTag({ property: 'og:image', content: ogImage }));
   lines.push(metaTag({ property: 'og:locale', content: lang === 'en' ? 'en_US' : 'ru_RU' }));
   lines.push(metaTag({ property: 'og:site_name', content: '.learn' }));
@@ -496,15 +484,7 @@ if (!shell.includes('</head>')) {
   throw new Error('prerender: dist/index.html shell has no </head>');
 }
 
-const applyShell = ({ lang, title, head, body, robots }) => {
-  let out = shell;
-  out = out.replace(/<html lang="[^"]*"/, `<html lang="${escapeAttr(lang)}"`);
-  out = out.replace(/<title>[\s\S]*?<\/title>/, `<title>${escapeHtml(title)}</title>`);
-  const headBlock = (robots ? `\n    ${metaTag({ name: 'robots', content: robots })}` : '') + head;
-  out = out.replace('</head>', `${headBlock}</head>`);
-  out = out.replace('<div id="root"></div>', `<div id="root">${body}</div>`);
-  return out;
-};
+const applyShell = (page) => renderPageShell(shell, page);
 
 const conceptsWithLang = (topic, lang) =>
   (topic.manifest.concepts ?? []).filter((c) => theoryFilesFor(topic.manifest, c, lang).length > 0);
@@ -567,24 +547,6 @@ const breadcrumbJsonLd = (lang, homeUrl, pageUrl, title) => ({
     { '@type': 'ListItem', position: 1, name: LABELS[lang].home, item: homeUrl },
     { '@type': 'ListItem', position: 2, name: title, item: pageUrl },
   ],
-});
-
-const qaPageJsonLd = (lang, pageUrl, questionName, answerText) => ({
-  '@context': 'https://schema.org',
-  '@type': 'QAPage',
-  inLanguage: lang,
-  mainEntity: {
-    '@type': 'Question',
-    name: questionName,
-    text: questionName,
-    answerCount: 1,
-    acceptedAnswer: {
-      '@type': 'Answer',
-      text: answerText || questionName,
-      url: pageUrl,
-      upvoteCount: 0,
-    },
-  },
 });
 
 const interviewBreadcrumbJsonLd = (lang, pageUrl, questionName) => {
@@ -717,6 +679,9 @@ const writePage = (relPath, html) => {
 };
 
 const start = performance.now();
+
+// Keep the app's non-indexable history fallback separate from public home HTML.
+writePage('spa.html', applyShell({ lang: 'ru', title: '.learn', robots: 'noindex,nofollow' }));
 
 for (const topic of topics) {
   const canonicalPath = `/topics/${topic.slug}`;
@@ -960,7 +925,6 @@ for (const topic of topics) {
     const rel = lang === 'en' ? q.path.replace(/\.ru\.mdx$/, '.en.mdx') : q.path;
     const { abs, body } = loadInterviewBody(rel);
     const html = await renderTheoryBody(abs, body, interviewCompileOptions);
-    const answerText = htmlToText(stripLeadingH1(html)).slice(0, 5000);
     const title = lang === 'en' ? q.titleEn || q.title : q.title;
     const description = interviewDescription(body);
     const studyHtml = renderStudyLinks(lang, interviewCategories[q.category] ?? []);
@@ -980,7 +944,7 @@ for (const topic of topics) {
           ogTitle: title,
           ogImage: `${SITE}/og/default.png`,
           jsonLd: [
-            qaPageJsonLd(lang, pageUrl, title, answerText),
+            interviewResource(lang, pageUrl, title, description),
             interviewBreadcrumbJsonLd(lang, pageUrl, title),
           ],
         }),
@@ -1222,10 +1186,9 @@ writePage(
   applyShell({
     lang: 'ru',
     title: 'Страница не найдена · .learn',
-    robots: 'noindex',
+    robots: 'noindex,nofollow',
     head: buildHead({
       lang: 'ru',
-      canonical: `${SITE}/404`,
       alternates: [],
       description: '',
       ogType: 'website',

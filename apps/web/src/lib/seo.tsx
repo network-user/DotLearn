@@ -110,6 +110,15 @@ export const Seo = ({
     const canonicalUrl = hasSite && canonicalPath ? absoluteUrl(canonicalPath) : undefined;
     const imageUrl = hasSite ? absoluteUrl(ogImagePath) : undefined;
 
+    // Structured data came from the initial HTML. Keep it on that URL, but
+    // don't carry the previous route's graph across SPA navigation.
+    const initialCanonical = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (initialCanonical?.href !== canonicalUrl) {
+      document.head
+        .querySelectorAll(`script[type="application/ld+json"][${SEO_MARK}="1"]`)
+        .forEach((script) => script.remove());
+    }
+
     upsertLink('canonical', canonicalUrl);
     upsertMeta('property', 'og:url', canonicalUrl);
     upsertMeta('property', 'og:image', imageUrl);
